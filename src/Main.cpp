@@ -3,6 +3,8 @@
 // followers, load order, SKSE plugins, plus copies of the last 3 saves and all logs.
 // 1.1.0: Progress Journal (Journal.cpp) - a crash-safe running record of progress, with restore in F1 > Snapshot.
 // 1.1.1: quest stages are replayed one by one in the order they happened (every stage's script runs).
+// 1.2.0: body / skeleton lines for every loaded NPC (drawn height vs real position, node offsets, extra data,
+//        physics state, graph variables, animation clips playing) - to find what makes an NPC look like it floats.
 #include "Journal.h"
 #include <filesystem>
 #include <map>
@@ -10,7 +12,7 @@
 #include <set>
 
 SKSEPluginInfo(
-	.Version = REL::Version{ 1, 1, 1, 0 },
+	.Version = REL::Version{ 1, 2, 0, 0 },
 	.Name = "Snapshot"sv,
 	.Author = "tonycubed2"sv,
 	.StructCompatibility = SKSE::StructCompatibility::Independent,
@@ -182,6 +184,202 @@ namespace
 		return out;
 	}
 
+
+	// ---------------------------------------------------------------- body / skeleton (1.2.0)
+	// Why an NPC can look like it floats while it really stands on the ground: the game keeps its real position
+	// (the reference / character controller) separate from where its skeleton is drawn. These lines show both,
+	// the node chain from the 3D root down to the skeleton with each node's own offset (a high-heel offset sits on
+	// the "NPC" node), the extra data mods put on those nodes, the physics state, and the animation clips playing.
+
+	const char* CharState(RE::hkpCharacterStateType a_s)
+	{
+		switch (a_s) {
+		case RE::hkpCharacterStateType::kOnGround:
+			return "on ground";
+		case RE::hkpCharacterStateType::kJumping:
+			return "jumping";
+		case RE::hkpCharacterStateType::kInAir:
+			return "in air";
+		case RE::hkpCharacterStateType::kClimbing:
+			return "climbing";
+		case RE::hkpCharacterStateType::kFlying:
+			return "FLYING";
+		case RE::hkpCharacterStateType::kSwimming:
+			return "swimming";
+		default:
+			return "other";
+		}
+	}
+
+	std::string ExtraDataOf(RE::NiAVObject* a_node)
+	{
+		std::string out;
+		if (!a_node) {
+			return out;
+		}
+		const auto n = a_node->GetExtraDataSize();
+		for (std::uint16_t i = 0; i < n && i < 64; ++i) {
+			auto* ed = a_node->GetExtraDataAt(i);
+			if (!ed) {
+				continue;
+			}
+			std::string item = S(ed->GetName().c_str());
+			if (item.empty()) {
+				item = "(unnamed)";
+			}
+			if (const auto f = netimmerse_cast<RE::NiFloatExtraData*>(ed)) {
+				item += std::format(" = {:.2f}", f->value);
+			} else if (const auto t = netimmerse_cast<RE::NiStringExtraData*>(ed); t && t->value) {
+				std::string v = t->value;
+				if (v.size() > 60) {
+					v = v.substr(0, 60) + "...";
+				}
+				item += " = \"" + v + "\"";
+			}
+			out += (out.empty() ? "" : ", ") + item;
+		}
+		return out;
+	}
+
+	// Animation clips the behaviour graphs are playing right now (raw pointers only, read under SEH so a graph
+	// that is being rebuilt can't crash the snapshot).
+	struct ClipList
+	{
+		const char* name[48]{};
+		float       weight[48]{};
+		int         count = 0;
+	};
+
+	void CollectClipsRaw(RE::hkbBehaviorGraph* a_graph, ClipList* a_out, int a_depth)
+	{
+		__try {
+			if (!a_graph || !a_graph->activeNodes || a_depth > 4) {
+				return;
+			}
+			auto&     nodes = *a_graph->activeNodes;
+			const int size = nodes.size();
+			for (int i = 0; i < size && i < 512; ++i) {
+				auto& info = nodes[i];
+				auto* node = info.nodeClone ? info.nodeClone : info.nodeTemplate;
+				if (!node) {
+					continue;
+				}
+				const auto* cls = node->GetClassType();
+				if (!cls || !cls->name) {
+					continue;
+				}
+				if (std::strcmp(cls->name, "hkbClipGenerator") == 0) {
+					auto* clip = static_cast<RE::hkbClipGenerator*>(node);
+					const char* n = clip->animationName.data();
+					if (n && a_out->count < 48) {
+						a_out->name[a_out->count] = n;
+						a_out->weight[a_out->count] = 0.0f;
+						++a_out->count;
+					}
+				}
+				if (info.behavior && info.behavior != a_graph) {
+					CollectClipsRaw(info.behavior, a_out, a_depth + 1);
+				}
+			}
+		} __except (1) {
+		}
+	}
+
+	void BodyDetail(Out& o, RE::Actor* a)
+	{
+		auto* root = a->Get3D(false);
+		if (!root) {
+			o.L("  body       3D not loaded");
+			return;
+		}
+		const float rz = a->GetPositionZ();
+		auto        find = [&](const char* a_name) { return root->GetObjectByName(RE::BSFixedString(a_name)); };
+		auto        h = [&](RE::NiAVObject* a_n) { return a_n ? std::format("{:+.1f}", a_n->world.translate.z - rz) : std::string("-"); };
+		auto* npcRoot = find("NPC Root [Root]");
+		auto* npc = find("NPC");
+		auto* com = find("NPC COM [COM ]");
+		auto* pelvis = find("NPC Pelvis [Pelv]");
+		auto* lf = find("NPC L Foot [Lft ]");
+		auto* rf = find("NPC R Foot [Rft ]");
+		auto* head = find("NPC Head [Head]");
+		o.L(std::format("  body       drawn height above its real position (z {:.1f}): 3D root {} | NPC {} | NPC Root {} | COM {} | pelvis {} | L foot {} | R foot {} | head {}   scale {:.2f}",
+			rz, h(root), h(npc), h(npcRoot), h(com), h(pelvis), h(lf), h(rf), h(head), a->GetScale()));
+		if (lf && rf) {
+			const float low = (std::min)(lf->world.translate.z, rf->world.translate.z) - rz;
+			o.L(std::format("  feet       lowest foot {:+.1f} above its real position{}", low, low > 20.0f ? "   <-- BOTH FEET OFF THE GROUND" : ""));
+		}
+		std::string chain;
+		for (auto* n = npcRoot ? npcRoot : (com ? com : npc); n; n = n->parent) {
+			const auto& t = n->local.translate;
+			chain = std::format("\"{}\" (offset {:.1f} {:.1f} {:+.1f}, scale {:.2f})", S(n->name.c_str()), t.x, t.y, t.z, n->local.scale) + (chain.empty() ? "" : " > ") + chain;
+			if (n == root) {
+				break;
+			}
+		}
+		o.L("  skeleton   " + chain);
+		for (auto* n : { root, npc, npcRoot }) {
+			if (n) {
+				const auto ed = ExtraDataOf(n);
+				if (!ed.empty()) {
+					o.L("  extra data on \"" + S(n->name.c_str()) + "\": " + ed);
+				}
+			}
+		}
+		std::string phys = std::format("ragdoll {} | in midair {}", a->IsInRagdollState(), a->IsInMidair());
+		if (const auto st = a->AsActorState()) {
+			phys += std::format(" | knock state {} | flying {} | sit/sleep state {}", static_cast<int>(st->GetKnockState()), st->IsFlying(), static_cast<int>(st->GetSitSleepState()));
+		}
+		if (const auto cc = a->GetCharController()) {
+			phys += std::format(" | controller {} | fall time {:.2f} | flags {:#x}{}{}", CharState(cc->context.currentState), cc->fallTime, cc->flags.underlying(),
+				cc->flags.any(RE::CHARACTER_FLAGS::kNoGravityOnGround) ? " NoGravityOnGround" : "", cc->flags.any(RE::CHARACTER_FLAGS::kNoSim) ? " NoSim" : "");
+		} else {
+			phys += " | controller (none)";
+		}
+		o.L("  physics    " + phys);
+		std::string vars;
+		for (const char* v : { "bInJumpState", "bAnimationDriven", "bIsSynced", "bHumanoidFootIKEnable", "bHeadTrackSpine", "IsBlocking", "bIsRiding", "bAllowRotation" }) {
+			bool b = false;
+			if (a->GetGraphVariableBool(RE::BSFixedString(v), b)) {
+				vars += std::format("{} {} | ", v, b);
+			}
+		}
+		for (const char* v : { "iState", "iSyncIdleLocomotion", "iLeftHandType", "iRightHandType" }) {
+			std::int32_t i = 0;
+			if (a->GetGraphVariableInt(RE::BSFixedString(v), i)) {
+				vars += std::format("{} {} | ", v, i);
+			}
+		}
+		for (const char* v : { "Speed", "Direction" }) {
+			float f = 0.0f;
+			if (a->GetGraphVariableFloat(RE::BSFixedString(v), f)) {
+				vars += std::format("{} {:.1f} | ", v, f);
+			}
+		}
+		if (!vars.empty()) {
+			o.L("  graph      " + vars.substr(0, vars.size() - 3));
+		}
+		RE::BSTSmartPointer<RE::BSAnimationGraphManager> mgr;
+		if (a->GetAnimationGraphManager(mgr) && mgr) {
+			for (std::uint32_t gi = 0; gi < mgr->graphs.size(); ++gi) {
+				auto* g = mgr->graphs[gi].get();
+				if (!g) {
+					continue;
+				}
+				ClipList clips;
+				CollectClipsRaw(g->behaviorGraph, &clips, 0);
+				std::string list;
+				std::set<std::string> seen;
+				for (int i = 0; i < clips.count; ++i) {
+					std::string n = clips.name[i];
+					if (seen.insert(n).second) {
+						list += (list.empty() ? "" : ", ") + n;
+					}
+				}
+				o.L(std::format("  animation  graph {} \"{}\": {}", gi, S(g->projectName.c_str()), list.empty() ? "(no clips found)" : list));
+			}
+		}
+	}
+
 	void ActorDetail(Out& o, RE::Actor* a, RE::Actor* a_player, bool a_isPlayer)
 	{
 		auto base = a->GetActorBase();
@@ -191,6 +389,9 @@ namespace
 		o.L("  race       " + Label(a->GetRace()) + std::format("   sex {}   level {}", base && base->GetSex() == RE::SEX::kFemale ? "female" : "male", a->GetLevel()));
 		o.L("  position   " + Pos(a));
 		o.L("  where      " + Where(a));
+		if (a->Is3DLoaded()) {
+			BodyDetail(o, a);
+		}
 		if (!a_isPlayer) {
 			o.L(std::format("  distance to player {:.0f} units   3D loaded {}", a->GetDistance(a_player), a->Is3DLoaded()));
 		}

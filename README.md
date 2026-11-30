@@ -18,6 +18,18 @@ says "Data Collected" and shows the folder it wrote.
 Requires: SKSE, Address Library for SKSE Plugins. Skyrim SE 1.5.97 and AE.
 Optional: SKSE Menu Framework (needed for the Progress Journal restore page).
 
+## Floating / hovering NPCs (new in 1.2.0)
+
+For every loaded NPC the report now also shows why it may look like it floats while it really stands on the
+ground:
+- **body**: how high its bones, feet and head are drawn above its real position, with a
+  "BOTH FEET OFF THE GROUND" flag
+- **skeleton**: every node from the 3D root down to the skeleton with its own offset and scale (a high-heel
+  lift sits on the "NPC" node)
+- **extra data** mods put on those nodes
+- **physics**: ragdoll, knock state, in the air, flying, and the movement-controller state and flags
+- **graph** variables and the **animation** clips each behaviour graph is playing right now
+
 ## Progress Journal (new in 1.1.0)
 
 A crash-safe running record of your progress. Every change is written to disk the moment it happens:
