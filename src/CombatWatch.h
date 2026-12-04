@@ -15,6 +15,10 @@ namespace CombatWatch
 	void Pause();   // call from kPreLoadGame
 	void Resume();  // call from kPostLoadGame / kNewGame
 
+	// Snapshot 4: turned on / off from F1 > Snapshot > Settings, at once (no restart). Call on the main thread.
+	bool IsEnabled();
+	void SetEnabled(bool a_on);
+
 	// Writes every global variable (mod-made ones first) into the Snapshot report.
 	void DumpGlobals(std::ofstream& a_out);
 }

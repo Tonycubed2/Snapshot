@@ -1,3 +1,8 @@
-CHANGED: CombatWatch is now off by default, so normal players get no extra work. Turn it on only when a bug report asks for it: open Data\SKSE\Plugins\Snapshot.ini, find [CombatWatch] and set bEnabled=1, then restart the game
-CHANGED: CombatWatch writes its log in the background (flushed twice a second) instead of on the game thread on every line, so a big fight with many followers and summons cannot cause hitches
-CHANGED: the GLOBAL VARIABLES section in the report is always included, whether CombatWatch is on or not
+NEW: F1 > Snapshot > Take Snapshot page: take a snapshot with one click (no need to hold L), see your snapshots newest first, and open any of them in your web browser or in its folder
+NEW: HTML report (Snapshot report.html) next to the text report, for easy reading in a web browser: a sidebar (Overview, Characters, Quests, Game data, Setup, Logs and files), one search box over everything, a collapsible card per NPC and quest, stats as tables, and an Overview that lists the warnings found (floating NPCs, ghost flag on you or a follower)
+NEW: "Take snapshot and open it in my web browser" button, and a setting to open the HTML report automatically after every snapshot (off by default, because the browser opens on top of the game)
+NEW: View in browser also works for older snapshots: it makes their HTML report when you click it
+NEW: F1 > Snapshot > Settings page: every Snapshot.ini setting with a key list, sliders and checkboxes, saved to Snapshot.ini at once (hotkey, hold time, saves to copy, outdoor radius, HTML report, Progress Journal, CombatWatch), plus Reset all to defaults
+CHANGED: CombatWatch turns on and off from the Settings page at once, no restart needed
+CHANGED: every snapshot now also holds Snapshot's own logs (GhostWatch.log, CombatWatch.log, ProgressJournal.txt) in Logs\Snapshot
+CHANGED: the Progress Journal page shows a short note when the journal is turned off, instead of nothing

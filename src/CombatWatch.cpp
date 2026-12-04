@@ -19,6 +19,7 @@ namespace CombatWatch
 	{
 		std::atomic<bool> g_active{ false };
 		std::atomic<bool> g_started{ false };
+		bool              g_listening = false;  // log open and combat / hit sinks added (main thread only)
 		bool              g_enabled = false;  // [CombatWatch] bEnabled in Snapshot.ini (off by default)
 
 		std::mutex    g_lock;  // guards g_log and g_hits
@@ -328,6 +329,24 @@ namespace CombatWatch
 				logger::error("CombatWatch: could not open {}", path.string());
 			}
 		}
+
+		// open the log, add the combat / hit sinks and start the poll thread - once per game session
+		void Listen()
+		{
+			if (g_listening) {
+				return;
+			}
+			g_listening = true;
+			OpenLog();
+			if (const auto holder = RE::ScriptEventSourceHolder::GetSingleton()) {
+				holder->AddEventSink<RE::TESCombatEvent>(&g_sinks);
+				holder->AddEventSink<RE::TESHitEvent>(&g_sinks);
+				logger::info("CombatWatch: listening (combat, hits, global variable changes)");
+			}
+			if (!g_started.exchange(true)) {
+				std::thread(ThreadProc).detach();
+			}
+		}
 	}
 
 	void Start()
@@ -337,16 +356,33 @@ namespace CombatWatch
 			logger::info("CombatWatch: off (set bEnabled=1 under [CombatWatch] in Snapshot.ini to turn it on)");
 			return;
 		}
-		OpenLog();
-		if (const auto holder = RE::ScriptEventSourceHolder::GetSingleton()) {
-			holder->AddEventSink<RE::TESCombatEvent>(&g_sinks);
-			holder->AddEventSink<RE::TESHitEvent>(&g_sinks);
-			logger::info("CombatWatch: listening (combat, hits, global variable changes)");
-		}
-		if (!g_started.exchange(true)) {
-			std::thread(ThreadProc).detach();
-		}
+		Listen();
 		g_active = true;
+	}
+
+	bool IsEnabled() { return g_enabled; }
+
+	void SetEnabled(bool a_on)
+	{
+		if (a_on == g_enabled) {
+			return;
+		}
+		g_enabled = a_on;
+		if (a_on) {
+			Listen();
+			g_lastGlobals.clear();  // the next poll is the baseline
+			g_globalChanges.clear();
+			{
+				std::scoped_lock l{ g_lock };
+				g_hits.clear();
+			}
+			WriteLine(std::format("[{}] --- CombatWatch turned on (F1 > Snapshot > Settings) ---", Clock()));
+			g_active = true;
+		} else {
+			g_active = false;
+			WriteLine(std::format("[{}] --- CombatWatch turned off (F1 > Snapshot > Settings) ---", Clock()));
+		}
+		logger::info("CombatWatch: turned {} from the F1 menu", a_on ? "on" : "off");
 	}
 
 	void Pause()

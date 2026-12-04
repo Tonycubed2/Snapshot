@@ -912,6 +912,22 @@ namespace Journal
 		logger::info("Progress Journal settings: enabled {} position every {} s (min move {})", g_enabled, g_posSeconds, g_posMinMove);
 	}
 
+	bool  IsEnabled() { return g_enabled; }
+	float GetPositionSeconds() { return g_posSeconds; }
+	void  SetPositionSeconds(float a_seconds) { g_posSeconds = std::max(1.0f, a_seconds); }
+	float GetPositionMinMove() { return g_posMinMove; }
+	void  SetPositionMinMove(float a_units) { g_posMinMove = std::max(0.0f, a_units); }
+
+	void __stdcall RenderMenuPage()
+	{
+		if (!g_enabled) {
+			ImGuiMCP::TextWrapped("The Progress Journal is off, so there is nothing to restore.");
+			ImGuiMCP::TextWrapped("Turn it on in F1 > Snapshot > Settings. It starts recording the next time you start the game.");
+			return;
+		}
+		RenderMenu();
+	}
+
 	void OnMessage(SKSE::MessagingInterface::Message* a_msg)
 	{
 		if (!g_enabled || !a_msg) {
@@ -922,13 +938,6 @@ namespace Journal
 			OpenFile();
 			RegisterEvents();
 			StartTimer();
-			if (SKSEMenuFramework::IsInstalled()) {
-				SKSEMenuFramework::SetSection("Snapshot");
-				SKSEMenuFramework::AddSectionItem("Progress Journal", RenderMenu);
-				logger::info("Progress Journal: F1 menu page added");
-			} else {
-				logger::warn("Progress Journal: SKSE Menu Framework not found - restore page unavailable (journal still written)");
-			}
 			break;
 		case SKSE::MessagingInterface::kPreLoadGame:
 			g_inGame = false;

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(Snapshot VERSION 3.0.0 LANGUAGES CXX)
+project(Snapshot VERSION 4.0.0 LANGUAGES CXX)
 
 if("${PROJECT_SOURCE_DIR}" STREQUAL "${PROJECT_BINARY_DIR}")
 	message(FATAL_ERROR "in-source builds are not allowed")
@@ -29,6 +29,8 @@ add_library(${PROJECT_NAME} SHARED
 	src/GhostWatch.h
 	src/CombatWatch.cpp
 	src/CombatWatch.h
+	src/Html.cpp
+	src/Html.h
 	src/PCH.h
 )
 
@@ -64,6 +66,6 @@ target_link_options(${PROJECT_NAME}
 
 target_precompile_headers(${PROJECT_NAME} PRIVATE src/PCH.h)
 
-target_link_libraries(${PROJECT_NAME} PRIVATE CommonLibSSE::CommonLibSSE)
+target_link_libraries(${PROJECT_NAME} PRIVATE CommonLibSSE::CommonLibSSE shell32 ole32)
 
 # No automatic copy: the finished DLL and PDB stay in build\Release\

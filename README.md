@@ -16,11 +16,29 @@ Troubleshooting snapshot for bug reports. Hold L for 8 seconds in game; when it 
 says "Data Collected" and shows the folder it wrote.
 
 Requires: SKSE, Address Library for SKSE Plugins. Skyrim SE 1.5.97 and AE.
-Optional: SKSE Menu Framework (needed for the Progress Journal restore page).
+Optional: SKSE Menu Framework (needed for the F1 > Snapshot pages: Take Snapshot, Settings, Progress Journal).
+
+## F1 menu and HTML report (new in 4)
+
+**F1 > Snapshot > Take Snapshot**: take a snapshot with one click, or take one and open it in your web browser.
+Below that, your snapshots newest first, each with **View in browser** and **Open folder** (View also works for
+older snapshots: it makes their HTML report when clicked). Plus buttons to open the Snapshot folder and refresh the list.
+
+**F1 > Snapshot > Settings**: every Snapshot.ini setting with a key list, sliders and checkboxes, written to
+Snapshot.ini at once, plus Reset all to defaults. CombatWatch turns on and off there at once (no restart);
+the Progress Journal on/off takes effect at the next game start.
+
+**HTML report** (`Snapshot report.html`, next to the text report): a sidebar (Overview / Characters / Quests /
+Game data / Setup / Logs and files), one search box over everything, a collapsible card per NPC and quest, stats as
+tables (values that differ from base highlighted), the Overview with game time, weather, where you are, counts, and
+the warnings found (floating NPCs, face data mismatch, ghost flag on you or a follower), the newest lines of the
+GhostWatch / CombatWatch / Progress Journal logs, and links to every log and save copied.
+
+Every snapshot now also holds Snapshot's own logs (GhostWatch.log, CombatWatch.log, ProgressJournal.txt) in `Logs\Snapshot`.
 
 ## Why does the player sometimes deal no damage? CombatWatch (new in 2, off by default since 3)
 
-Turn it on only when a bug report asks for it: in `Data\SKSE\Plugins\Snapshot.ini` set `bEnabled=1` under `[CombatWatch]`, then restart the game.
+Turn it on only when a bug report asks for it: tick **CombatWatch on** in F1 > Snapshot > Settings (takes effect at once), or in `Data\SKSE\Plugins\Snapshot.ini` set `bEnabled=1` under `[CombatWatch]`, then restart the game.
 
 Built to find out why the player sometimes deals zero damage while followers are fine. Everything goes into
 one timeline file, `Documents\My Games\Skyrim Special Edition\SKSE\Snapshot\CombatWatch.log`:
@@ -102,8 +120,9 @@ Plugin log:
 
 ## Settings
 
-Data\SKSE\Plugins\Snapshot.ini
+Data\SKSE\Plugins\Snapshot.ini (or in game: F1 > Snapshot > Settings)
   - [General]: key, hold time, number of saves, outdoor radius
+  - [Report]: HTML report on/off (on by default), open it in the web browser when done (off by default)
   - [Journal]: Progress Journal on/off, position check interval (default 5 s), minimum move before a position is written (default 256 units)
   - [CombatWatch]: on/off (off by default)
 

@@ -10,16 +10,26 @@
 // 2:    CombatWatch (3: off by default, bEnabled in Snapshot.ini; log buffered) - logs combat start/end, every hit landed or taken, and every global variable change for the
 //        player and all followers (with their combat actor values and active effects) to CombatWatch.log; the report
 //        also gets a GLOBAL VARIABLES section. Built to find why the player sometimes deals zero damage.
+// 4:    F1 > Snapshot menu: "Take Snapshot" page (take one, view any snapshot in the web browser, open folders) and
+//        "Settings" page (every Snapshot.ini setting with buttons, sliders and checkboxes, saved at once).
+//        HTML report (Html.cpp) next to the text report, optionally opened in the browser when done.
+//        The GhostWatch / CombatWatch / Progress Journal logs are now copied into each snapshot too.
 #include "Journal.h"
 #include "GhostWatch.h"
 #include "CombatWatch.h"
+#include "Html.h"
+#include "SKSEMenuFramework.h"
+#include <Windows.h>
+#include <shellapi.h>
+#include <objbase.h>
 #include <filesystem>
+#include <optional>
 #include <map>
 #include <numbers>
 #include <set>
 
 SKSEPluginInfo(
-	.Version = REL::Version{ 3, 0, 0, 0 },
+	.Version = REL::Version{ 4, 0, 0, 0 },
 	.Name = "Snapshot"sv,
 	.Author = "tonycubed2"sv,
 	.StructCompatibility = SKSE::StructCompatibility::Independent,
@@ -34,10 +44,21 @@ namespace
 	float         g_holdSecs = 8.0f;
 	int           g_saves = 3;
 	float         g_radius = 10000.0f;
+	bool          g_html = true;          // [Report] bHtmlReport: also write Snapshot report.html
+	bool          g_openBrowser = false;  // [Report] bOpenInBrowser: open it in the web browser when done
+
+	std::string IniPath() { return fs::absolute("Data\\SKSE\\Plugins\\Snapshot.ini").string(); }
+
+	void WriteIni(const char* a_section, const char* a_key, const std::string& a_value)
+	{
+		if (!WritePrivateProfileStringA(a_section, a_key, a_value.c_str(), IniPath().c_str())) {
+			logger::error("could not write {}={} to Snapshot.ini (error {})", a_key, a_value, GetLastError());
+		}
+	}
 
 	void LoadSettings()
 	{
-		const auto ini = fs::absolute("Data\\SKSE\\Plugins\\Snapshot.ini").string();
+		const auto ini = IniPath();
 		char       buf[32]{};
 		GetPrivateProfileStringA("General", "iHotkey", "38", buf, sizeof(buf), ini.c_str());
 		g_key = static_cast<std::uint32_t>(std::strtoul(buf, nullptr, 10));
@@ -47,7 +68,11 @@ namespace
 		g_saves = std::atoi(buf);
 		GetPrivateProfileStringA("General", "fOutdoorRadius", "10000", buf, sizeof(buf), ini.c_str());
 		g_radius = std::strtof(buf, nullptr);
-		logger::info("Settings: key {} hold {}s saves {} radius {}", g_key, g_holdSecs, g_saves, g_radius);
+		GetPrivateProfileStringA("Report", "bHtmlReport", "1", buf, sizeof(buf), ini.c_str());
+		g_html = std::atoi(buf) != 0;
+		GetPrivateProfileStringA("Report", "bOpenInBrowser", "0", buf, sizeof(buf), ini.c_str());
+		g_openBrowser = std::atoi(buf) != 0;
+		logger::info("Settings: key {} hold {}s saves {} radius {} html {} open in browser {}", g_key, g_holdSecs, g_saves, g_radius, g_html, g_openBrowser);
 		Journal::LoadSettings(ini);
 	}
 
@@ -559,7 +584,7 @@ namespace
 
 		SYSTEMTIME t{};
 		GetLocalTime(&t);
-		o.L("Snapshot 3 troubleshooting report");
+		o.L("Snapshot 4 troubleshooting report");
 		o.L(std::format("Taken {:04}-{:02}-{:02} {:02}:{:02}:{:02}   game runtime {}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, REL::Module::get().version().string()));
 		if (const auto cal = RE::Calendar::GetSingleton()) {
 			char buf[256]{};
@@ -718,6 +743,42 @@ namespace
 		o.L("\n(end of report)");
 	}
 
+	// ---------------------------------------------------------------- browser / folder windows, status for the F1 page
+	// Opens a file (the HTML report, in the default web browser) or a folder (in Explorer) on a thread of its own.
+	void OpenInShell(const fs::path& a_path)
+	{
+		std::thread([a_path]() {
+			const HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+			const auto    r = reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", a_path.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+			if (r <= 32) {
+				logger::error("could not open {} (ShellExecute {})", a_path.string(), static_cast<std::int64_t>(r));
+			}
+			if (SUCCEEDED(hr)) {
+				CoUninitialize();
+			}
+		}).detach();
+	}
+
+	std::mutex        g_statusLock;
+	std::string       g_status;              // shown on F1 > Snapshot > Take Snapshot
+	std::atomic<bool> g_listDirty{ true };   // the list of snapshots needs reading again
+
+	void SetStatus(const std::string& a_text)
+	{
+		std::scoped_lock l{ g_statusLock };
+		g_status = a_text;
+		g_listDirty = true;
+	}
+
+	std::optional<fs::path> OutRoot()
+	{
+		auto dir = SKSE::log::log_directory();
+		if (!dir) {
+			return std::nullopt;
+		}
+		return *dir / "Snapshot";
+	}
+
 	// ---------------------------------------------------------------- file copies (background thread)
 	void CopyTree(const fs::path& a_from, const fs::path& a_to, const fs::path& a_skip, std::vector<std::string>& a_errors)
 	{
@@ -742,12 +803,19 @@ namespace
 		}
 	}
 
-	void CopyFiles(fs::path a_myGames, fs::path a_skseDir, fs::path a_outRoot, fs::path a_outDir, fs::path a_savesDir)
+	void CopyFiles(fs::path a_myGames, fs::path a_skseDir, fs::path a_outRoot, fs::path a_outDir, fs::path a_savesDir, bool a_open)
 	{
 		std::vector<std::string> errors;
 		std::error_code          ec;
 		CopyTree(a_skseDir, a_outDir / "Logs" / "SKSE", a_outRoot, errors);
 		CopyTree(a_myGames / "Logs", a_outDir / "Logs" / "Logs", a_outRoot, errors);
+		// Snapshot's own logs (GhostWatch, CombatWatch, Progress Journal) sit in SKSE\Snapshot, which the copy above skips
+		fs::create_directories(a_outDir / "Logs" / "Snapshot", ec);
+		for (auto& e : fs::directory_iterator(a_outRoot, ec)) {
+			if (e.is_regular_file(ec) && !fs::copy_file(e.path(), a_outDir / "Logs" / "Snapshot" / e.path().filename(), fs::copy_options::overwrite_existing, ec)) {
+				errors.push_back(e.path().string() + ": " + ec.message());
+			}
+		}
 
 		std::vector<fs::directory_entry> saves;
 		for (auto& e : fs::directory_iterator(a_savesDir, ec)) {
@@ -776,7 +844,19 @@ namespace
 			}
 		}
 		logger::info("Snapshot files copied to {} ({} errors)", a_outDir.string(), errors.size());
-		const auto msg = "Data Collected\n\n" + a_outDir.string();
+		fs::path html;
+		if (g_html) {
+			html = Html::Build(a_outDir);
+			logger::info("HTML report: {}", html.empty() ? std::string("could not be written") : html.string());
+			if (!html.empty() && a_open) {
+				OpenInShell(html);
+			}
+		}
+		SetStatus("Done: " + a_outDir.filename().string() + (html.empty() ? "" : " (with HTML report)"));
+		auto msg = "Data Collected\n\n" + a_outDir.string();
+		if (!html.empty()) {
+			msg += "\n\nTo read it in your web browser: F1 > Snapshot > Take Snapshot > View in browser";
+		}
 		if (const auto tasks = SKSE::GetTaskInterface()) {
 			tasks->AddTask([msg]() { RE::DebugMessageBox(msg.c_str()); });
 		}
@@ -784,13 +864,15 @@ namespace
 
 	std::atomic<bool> g_busy{ false };
 
-	void TakeSnapshot()
+	void TakeSnapshot(bool a_openInBrowser)
 	{
 		if (g_busy.exchange(true)) {
 			return;
 		}
+		SetStatus("Working: writing the report and copying your logs and saves...");
 		auto skseDir = SKSE::log::log_directory();
 		if (!skseDir) {
+			SetStatus("Could not find the SKSE log folder - nothing written.");
 			g_busy = false;
 			return;
 		}
@@ -813,10 +895,307 @@ namespace
 		logger::info("Snapshot: writing report to {}", outDir.string());
 		ShowNotification("Snapshot: collecting data...");
 		WriteReport(outDir / "Snapshot report.txt");  // main thread: reads live game data
+		const bool open = a_openInBrowser || g_openBrowser;
 		std::thread([=]() {
-			CopyFiles(myGames, *skseDir, outRoot, outDir, savesDir);
+			CopyFiles(myGames, *skseDir, outRoot, outDir, savesDir, open);
 			g_busy = false;
 		}).detach();
+	}
+
+	// ---------------------------------------------------------------- F1 > Snapshot (SKSE Menu Framework)
+	struct KeyName
+	{
+		std::uint32_t code;
+		const char*   name;
+	};
+	// DirectX scan codes. F1 (opens this menu) and the console key are left out on purpose.
+	constexpr KeyName kKeys[] = { { 0x26, "L" }, { 0x1E, "A" }, { 0x30, "B" }, { 0x2E, "C" }, { 0x20, "D" }, { 0x12, "E" }, { 0x21, "F" }, { 0x22, "G" },
+		{ 0x23, "H" }, { 0x17, "I" }, { 0x24, "J" }, { 0x25, "K" }, { 0x32, "M" }, { 0x31, "N" }, { 0x18, "O" }, { 0x19, "P" }, { 0x10, "Q" }, { 0x13, "R" },
+		{ 0x1F, "S" }, { 0x14, "T" }, { 0x16, "U" }, { 0x2F, "V" }, { 0x11, "W" }, { 0x2D, "X" }, { 0x15, "Y" }, { 0x2C, "Z" }, { 0x02, "1" }, { 0x03, "2" },
+		{ 0x04, "3" }, { 0x05, "4" }, { 0x06, "5" }, { 0x07, "6" }, { 0x08, "7" }, { 0x09, "8" }, { 0x0A, "9" }, { 0x0B, "0" }, { 0x0C, "- (minus)" },
+		{ 0x0D, "= (equals)" }, { 0x1A, "[" }, { 0x1B, "]" }, { 0x27, ";" }, { 0x28, "' (apostrophe)" }, { 0x2B, "\\ (backslash)" }, { 0x33, ", (comma)" },
+		{ 0x34, ". (period)" }, { 0x35, "/ (slash)" }, { 0x3C, "F2" }, { 0x3D, "F3" }, { 0x3E, "F4" }, { 0x3F, "F5" }, { 0x40, "F6" }, { 0x41, "F7" },
+		{ 0x42, "F8" }, { 0x43, "F9" }, { 0x44, "F10" }, { 0x57, "F11" }, { 0x58, "F12" }, { 0x52, "Numpad 0" }, { 0x4F, "Numpad 1" }, { 0x50, "Numpad 2" },
+		{ 0x51, "Numpad 3" }, { 0x4B, "Numpad 4" }, { 0x4C, "Numpad 5" }, { 0x4D, "Numpad 6" }, { 0x47, "Numpad 7" }, { 0x48, "Numpad 8" },
+		{ 0x49, "Numpad 9" }, { 0x53, "Numpad ." }, { 0x4E, "Numpad +" }, { 0x4A, "Numpad -" }, { 0x37, "Numpad *" }, { 0xB5, "Numpad /" },
+		{ 0x9C, "Numpad Enter" }, { 0xD2, "Insert" }, { 0xD3, "Delete" }, { 0xC7, "Home" }, { 0xCF, "End" }, { 0xC9, "Page Up" }, { 0xD1, "Page Down" },
+		{ 0xC5, "Pause" }, { 0x46, "Scroll Lock" }, { 0x45, "Num Lock" } };
+
+	std::string KeyLabel(std::uint32_t a_code)
+	{
+		for (auto& k : kKeys) {
+			if (k.code == a_code) {
+				return k.name;
+			}
+		}
+		return std::format("key code {}", a_code);
+	}
+
+	void Txt(const std::string& a_text) { ImGuiMCP::TextUnformatted(a_text.c_str()); }
+	void Dim(const std::string& a_text) { ImGuiMCP::TextDisabled("%s", a_text.c_str()); }
+	void Note(const std::string& a_text) { ImGuiMCP::TextColored(ImGuiMCP::ImVec4{ 1.0f, 0.78f, 0.3f, 1.0f }, "%s", a_text.c_str()); }
+
+	// ---- page: Take Snapshot
+	std::vector<fs::path> g_snapshots;  // newest first (render thread only)
+
+	void ReadSnapshotList()
+	{
+		g_snapshots.clear();
+		const auto root = OutRoot();
+		std::error_code ec;
+		if (!root) {
+			return;
+		}
+		for (auto& e : fs::directory_iterator(*root, ec)) {
+			if (e.is_directory(ec) && e.path().filename().string().starts_with("Snapshot_")) {
+				g_snapshots.push_back(e.path());
+			}
+		}
+		std::sort(g_snapshots.begin(), g_snapshots.end(), std::greater<>());  // names hold the date and time
+		if (g_snapshots.size() > 20) {
+			g_snapshots.resize(20);
+		}
+	}
+
+	// view a snapshot in the browser; makes its HTML report first if it has none (older snapshots, or HTML turned off)
+	void ViewInBrowser(const fs::path& a_dir)
+	{
+		std::thread([a_dir]() {
+			std::error_code ec;
+			auto            html = a_dir / "Snapshot report.html";
+			if (!fs::exists(html, ec)) {
+				SetStatus("Making the HTML report for " + a_dir.filename().string() + "...");
+				html = Html::Build(a_dir);
+				SetStatus(html.empty() ? "Could not make an HTML report for " + a_dir.filename().string() + " (no Snapshot report.txt in it?)" :
+				                         "Opened " + a_dir.filename().string() + " in your web browser.");
+			} else {
+				SetStatus("Opened " + a_dir.filename().string() + " in your web browser.");
+			}
+			if (!html.empty()) {
+				OpenInShell(html);
+			}
+		}).detach();
+	}
+
+	void RequestSnapshot(bool a_open)
+	{
+		if (g_busy) {
+			return;
+		}
+		SetStatus("Working: writing the report and copying your logs and saves...");
+		if (const auto tasks = SKSE::GetTaskInterface()) {
+			tasks->AddTask([a_open]() { TakeSnapshot(a_open); });  // reads live game data: main thread
+		}
+	}
+
+	void __stdcall RenderSnapshotPage()
+	{
+		if (g_listDirty.exchange(false)) {
+			ReadSnapshotList();
+		}
+		ImGuiMCP::TextWrapped("%s", std::format("Collects a troubleshooting report, all your logs and your {} newest saves into one folder. Send that folder to a mod author with your bug report.", g_saves).c_str());
+		Dim(std::format("Shortcut: hold {} for {:.0f} seconds anywhere in the game (change it in Settings).", KeyLabel(g_key), g_holdSecs));
+		ImGuiMCP::Spacing();
+		const bool busy = g_busy;
+		ImGuiMCP::BeginDisabled(busy);
+		if (ImGuiMCP::Button("Take snapshot")) {
+			RequestSnapshot(false);
+		}
+		ImGuiMCP::SameLine();
+		ImGuiMCP::BeginDisabled(!g_html);
+		if (ImGuiMCP::Button("Take snapshot and open it in my web browser")) {
+			RequestSnapshot(true);
+		}
+		ImGuiMCP::EndDisabled();
+		ImGuiMCP::EndDisabled();
+		{
+			std::scoped_lock l{ g_statusLock };
+			if (!g_status.empty()) {
+				Note(g_status);
+			}
+		}
+		if (!g_html) {
+			Dim("The HTML report is turned off in Settings; \"View in browser\" still makes one for a snapshot when you click it.");
+		}
+
+		ImGuiMCP::SeparatorText("Your snapshots (newest first)");
+		if (ImGuiMCP::Button("Open the Snapshot folder")) {
+			if (const auto root = OutRoot()) {
+				std::error_code ec;
+				fs::create_directories(*root, ec);
+				OpenInShell(*root);
+			}
+		}
+		ImGuiMCP::SameLine();
+		if (ImGuiMCP::Button("Refresh list")) {
+			g_listDirty = true;
+		}
+		if (g_snapshots.empty()) {
+			Dim("No snapshots yet.");
+		}
+		for (std::size_t i = 0; i < g_snapshots.size(); ++i) {
+			const auto& dir = g_snapshots[i];
+			std::error_code ec;
+			const bool hasHtml = fs::exists(dir / "Snapshot report.html", ec);
+			if (ImGuiMCP::Button(std::format("View in browser##v{}", i).c_str())) {
+				ViewInBrowser(dir);
+			}
+			ImGuiMCP::SameLine();
+			if (ImGuiMCP::Button(std::format("Open folder##f{}", i).c_str())) {
+				OpenInShell(dir);
+			}
+			ImGuiMCP::SameLine();
+			// "Snapshot_2026-12-04_13-50-00" -> "2026-12-04  13:50:00"
+			auto name = dir.filename().string().substr(9);
+			if (name.size() == 19) {
+				name[10] = ' ';
+				name[13] = ':';
+				name[16] = ':';
+			}
+			Txt(name + (hasHtml ? "" : "   (text report only - the HTML is made when you click View)"));
+		}
+		ImGuiMCP::Spacing();
+		Dim("Your web browser opens on top of the game. Switch back with Alt+Tab.");
+	}
+
+	// ---- page: Settings (every change is written to Snapshot.ini at once)
+	bool g_journalWanted = true;   // [Journal] bEnabled as saved (takes effect at the next game start)
+	bool g_combatWanted = false;   // CombatWatch on / off as last clicked
+
+	std::string Num(float a_value) { return std::format("{:g}", a_value); }
+
+	void SaveSlider(const char* a_section, const char* a_key, float a_value)
+	{
+		if (ImGuiMCP::IsItemDeactivatedAfterEdit()) {
+			WriteIni(a_section, a_key, Num(a_value));
+		}
+	}
+
+	void __stdcall RenderSettingsPage()
+	{
+		Dim("Every change is saved to Data\\SKSE\\Plugins\\Snapshot.ini right away.");
+
+		ImGuiMCP::SeparatorText("Taking a snapshot");
+		std::vector<const char*> names;
+		int                      current = -1;
+		for (int i = 0; i < static_cast<int>(std::size(kKeys)); ++i) {
+			names.push_back(kKeys[i].name);
+			if (kKeys[i].code == g_key) {
+				current = i;
+			}
+		}
+		const auto other = std::format("key code {} (from Snapshot.ini)", g_key);
+		if (current < 0) {
+			names.push_back(other.c_str());
+			current = static_cast<int>(names.size()) - 1;
+		}
+		ImGuiMCP::SetNextItemWidth(220.0f);
+		if (ImGuiMCP::Combo("Key to hold", &current, names.data(), static_cast<int>(names.size()), 15) && current < static_cast<int>(std::size(kKeys))) {
+			g_key = kKeys[current].code;
+			WriteIni("General", "iHotkey", std::to_string(g_key));
+		}
+		ImGuiMCP::SetNextItemWidth(220.0f);
+		ImGuiMCP::SliderFloat("Hold it for", &g_holdSecs, 1.0f, 30.0f, "%.0f seconds");
+		SaveSlider("General", "fHoldSeconds", g_holdSecs);
+		ImGuiMCP::SetNextItemWidth(220.0f);
+		ImGuiMCP::SliderInt("Newest saves to copy", &g_saves, 0, 10, g_saves == 1 ? "%d save" : "%d saves");
+		if (ImGuiMCP::IsItemDeactivatedAfterEdit()) {
+			WriteIni("General", "iSavesToCopy", std::to_string(g_saves));
+		}
+		ImGuiMCP::SetNextItemWidth(220.0f);
+		ImGuiMCP::SliderFloat("Outdoors: list NPCs within", &g_radius, 1000.0f, 50000.0f, "%.0f units");
+		SaveSlider("General", "fOutdoorRadius", g_radius);
+		Dim("Indoors, every NPC in the same interior is listed.");
+
+		ImGuiMCP::SeparatorText("HTML report (for your web browser)");
+		if (ImGuiMCP::Checkbox("Also make an HTML report (Snapshot report.html) with every snapshot", &g_html)) {
+			WriteIni("Report", "bHtmlReport", g_html ? "1" : "0");
+		}
+		ImGuiMCP::BeginDisabled(!g_html);
+		if (ImGuiMCP::Checkbox("Open it in my web browser as soon as a snapshot is done", &g_openBrowser)) {
+			WriteIni("Report", "bOpenInBrowser", g_openBrowser ? "1" : "0");
+		}
+		ImGuiMCP::EndDisabled();
+		Dim("The browser opens on top of the game. Off: open it any time from Take Snapshot > View in browser.");
+
+		ImGuiMCP::SeparatorText("Progress Journal (crash-safe record of your progress)");
+		if (ImGuiMCP::Checkbox("Record my progress", &g_journalWanted)) {
+			WriteIni("Journal", "bEnabled", g_journalWanted ? "1" : "0");
+		}
+		if (g_journalWanted != Journal::IsEnabled()) {
+			Note(g_journalWanted ? "It starts recording the next time you start the game." : "It stops recording the next time you start the game.");
+		}
+		float posSeconds = Journal::GetPositionSeconds();
+		ImGuiMCP::SetNextItemWidth(220.0f);
+		if (ImGuiMCP::SliderFloat("Check where you and your followers are every", &posSeconds, 1.0f, 60.0f, "%.0f seconds")) {
+			Journal::SetPositionSeconds(posSeconds);
+		}
+		SaveSlider("Journal", "fPositionSeconds", Journal::GetPositionSeconds());
+		float minMove = Journal::GetPositionMinMove();
+		ImGuiMCP::SetNextItemWidth(220.0f);
+		if (ImGuiMCP::SliderFloat("Write a new position after moving", &minMove, 0.0f, 2048.0f, "%.0f units")) {
+			Journal::SetPositionMinMove(minMove);
+		}
+		SaveSlider("Journal", "fPositionMinMove", Journal::GetPositionMinMove());
+
+		ImGuiMCP::SeparatorText("CombatWatch (for zero-damage bug reports)");
+		ImGuiMCP::TextWrapped("Logs every fight, every hit you and your followers land or take, and every global variable change to SKSE\\Snapshot\\CombatWatch.log. Turn it on only when a bug report asks for it.");
+		if (ImGuiMCP::Checkbox("CombatWatch on", &g_combatWanted)) {
+			WriteIni("CombatWatch", "bEnabled", g_combatWanted ? "1" : "0");
+			const bool on = g_combatWanted;
+			if (const auto tasks = SKSE::GetTaskInterface()) {
+				tasks->AddTask([on]() { CombatWatch::SetEnabled(on); });
+			}
+		}
+		Dim(g_combatWanted ? "On now. No restart needed." : "Off.");
+
+		ImGuiMCP::SeparatorText("GhostWatch");
+		Dim("Always on: logs to SKSE\\Snapshot\\GhostWatch.log the moment any actor turns into a ghost (invulnerable).");
+
+		ImGuiMCP::Spacing();
+		ImGuiMCP::Separator();
+		if (ImGuiMCP::Button("Reset all to defaults")) {
+			g_key = 0x26;
+			g_holdSecs = 8.0f;
+			g_saves = 3;
+			g_radius = 10000.0f;
+			g_html = true;
+			g_openBrowser = false;
+			g_journalWanted = true;
+			Journal::SetPositionSeconds(5.0f);
+			Journal::SetPositionMinMove(256.0f);
+			WriteIni("General", "iHotkey", "38");
+			WriteIni("General", "fHoldSeconds", "8");
+			WriteIni("General", "iSavesToCopy", "3");
+			WriteIni("General", "fOutdoorRadius", "10000");
+			WriteIni("Report", "bHtmlReport", "1");
+			WriteIni("Report", "bOpenInBrowser", "0");
+			WriteIni("Journal", "bEnabled", "1");
+			WriteIni("Journal", "fPositionSeconds", "5");
+			WriteIni("Journal", "fPositionMinMove", "256");
+			if (g_combatWanted) {
+				g_combatWanted = false;
+				WriteIni("CombatWatch", "bEnabled", "0");
+				if (const auto tasks = SKSE::GetTaskInterface()) {
+					tasks->AddTask([]() { CombatWatch::SetEnabled(false); });
+				}
+			}
+		}
+	}
+
+	void AddMenuPages()
+	{
+		g_journalWanted = Journal::IsEnabled();
+		g_combatWanted = CombatWatch::IsEnabled();
+		if (!SKSEMenuFramework::IsInstalled()) {
+			logger::warn("SKSE Menu Framework not found - no F1 > Snapshot pages (the hotkey, the HTML report and the journal still work)");
+			return;
+		}
+		SKSEMenuFramework::SetSection("Snapshot");
+		SKSEMenuFramework::AddSectionItem("Take Snapshot", RenderSnapshotPage);
+		SKSEMenuFramework::AddSectionItem("Settings", RenderSettingsPage);
+		SKSEMenuFramework::AddSectionItem("Progress Journal", Journal::RenderMenuPage);
+		logger::info("F1 > Snapshot pages added: Take Snapshot, Settings, Progress Journal");
 	}
 
 	// ---------------------------------------------------------------- hotkey
@@ -837,7 +1216,7 @@ namespace
 					_fired = false;
 				} else if (!_fired && b->HeldDuration() >= g_holdSecs) {
 					_fired = true;
-					TakeSnapshot();
+					TakeSnapshot(false);
 				}
 			}
 			return RE::BSEventNotifyControl::kContinue;
@@ -856,6 +1235,7 @@ namespace
 		case SKSE::MessagingInterface::kDataLoaded:
 			GhostWatch::Start();
 			CombatWatch::Start();
+			AddMenuPages();
 			break;
 		case SKSE::MessagingInterface::kPreLoadGame:
 			GhostWatch::Pause();
@@ -889,7 +1269,7 @@ namespace
 SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
 	SKSE::Init(a_skse);
-	logger::info("Snapshot 3 loading; game runtime {}", REL::Module::get().version().string());
+	logger::info("Snapshot 4 loading; game runtime {}", REL::Module::get().version().string());
 	LoadSettings();
 	SKSE::GetMessagingInterface()->RegisterListener(OnMessage);
 	return true;
