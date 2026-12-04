@@ -5,14 +5,21 @@
 // 1.1.1: quest stages are replayed one by one in the order they happened (every stage's script runs).
 // 1.2.0: body / skeleton lines for every loaded NPC (drawn height vs real position, node offsets, extra data,
 //        physics state, graph variables, animation clips playing) - to find what makes an NPC look like it floats.
+// 1.3.0: GhostWatch - polls IsGhost() on every loaded actor every 500 ms; logs to GhostWatch.log the moment
+//        any actor's ghost flag flips from false to true, with their active magic effects, to find what set it.
+// 2:    CombatWatch - logs combat start/end, every hit landed or taken, and every global variable change for the
+//        player and all followers (with their combat actor values and active effects) to CombatWatch.log; the report
+//        also gets a GLOBAL VARIABLES section. Built to find why the player sometimes deals zero damage.
 #include "Journal.h"
+#include "GhostWatch.h"
+#include "CombatWatch.h"
 #include <filesystem>
 #include <map>
 #include <numbers>
 #include <set>
 
 SKSEPluginInfo(
-	.Version = REL::Version{ 1, 2, 0, 0 },
+	.Version = REL::Version{ 2, 0, 0, 0 },
 	.Name = "Snapshot"sv,
 	.Author = "tonycubed2"sv,
 	.StructCompatibility = SKSE::StructCompatibility::Independent,
@@ -285,6 +292,92 @@ namespace
 		}
 	}
 
+	// ---------------------------------------------------------------- face: everything that decides what the face shows
+	// The animation data (expression / modifier / phoneme / custom keyframes: the ones scripts and the console set, the
+	// dialogue ones and the "final" ones), blinking state, the face node on the head and whether it uses the same
+	// animation data, every shape on the face node with its type and extra data, and the head parts with their morph files.
+	const char* const kExprNames[] = { "DialogueAnger", "DialogueFear", "DialogueHappy", "DialogueSad", "DialogueSurprise", "DialoguePuzzled",
+		"DialogueDisgusted", "MoodNeutral", "MoodAnger", "MoodFear", "MoodHappy", "MoodSad", "MoodSurprise", "MoodPuzzled", "MoodDisgusted",
+		"CombatAnger", "CombatShout" };
+	const char* const kModNames[] = { "BlinkLeft", "BlinkRight", "BrowDownLeft", "BrowDownRight", "BrowInLeft", "BrowInRight", "BrowUpLeft",
+		"BrowUpRight", "LookDown", "LookLeft", "LookRight", "LookUp", "SquintLeft", "SquintRight", "HeadPitch", "HeadRoll", "HeadYaw" };
+	const char* const kPhonNames[] = { "Aah", "BigAah", "BMP", "ChJSh", "DST", "Eee", "Eh", "FV", "I", "K", "N", "Oh", "OohQ", "R", "Th", "W" };
+
+	std::string Keyframe(const RE::BSFaceGenKeyframeMultiple& k, const char* const* a_names, std::size_t a_nameCount, bool a_always)
+	{
+		std::string out = std::format("count {} updated {}:", k.count, k.isUpdated);
+		if (!k.values) {
+			return out + " (no values)";
+		}
+		bool any = false;
+		for (std::uint32_t i = 0; i < k.count && i < 64; ++i) {
+			const float v = k.values[i];
+			if (a_always || v != 0.0f) {
+				out += std::format(" {}={:.2f}", i < a_nameCount ? a_names[i] : std::to_string(i).c_str(), v);
+				any = true;
+			}
+		}
+		return any ? out : out + " all 0";
+	}
+
+	void FaceDetail(Out& o, RE::Actor* a)
+	{
+		auto* data = a->GetFaceGenAnimationData();
+		if (!data) {
+			o.L("  face       no face animation data");
+		} else {
+			o.L(std::format("  face       animation data {:p} | blink stage {} timer {:.2f} | eyes hold (unk21A) {} | expression override {} | eyes heading {:.2f} pitch {:.2f} | unk214..219 {} {} {} {} {} {}",
+				static_cast<void*>(data), static_cast<std::uint32_t>(data->eyesBlinkingStage), data->eyesBlinkingTimer, data->unk21A, data->exprOverride,
+				data->eyesHeading, data->eyesPitch, data->unk214, data->unk215, data->unk216, data->unk217, data->unk218, data->unk219));
+			o.L("    expression (script/console)  " + Keyframe(data->expressionKeyFrame, kExprNames, std::size(kExprNames), false));
+			o.L("    expression final             " + Keyframe(data->expression3, kExprNames, std::size(kExprNames), false));
+			o.L("    modifier   (script/console)  " + Keyframe(data->modifierKeyFrame, kModNames, std::size(kModNames), false));
+			o.L("    modifier   dialogue          " + Keyframe(data->modifier1, kModNames, std::size(kModNames), false));
+			o.L("    modifier   final             " + Keyframe(data->modifier3, kModNames, std::size(kModNames), false));
+			o.L("    phoneme    (script/console)  " + Keyframe(data->phenomeKeyFrame, kPhonNames, std::size(kPhonNames), false));
+			o.L("    phoneme    dialogue          " + Keyframe(data->phoneme1, kPhonNames, std::size(kPhonNames), false));
+			o.L("    phoneme    final             " + Keyframe(data->phoneme3, kPhonNames, std::size(kPhonNames), false));
+			o.L("    custom     (script/console)  " + Keyframe(data->customKeyFrame, nullptr, 0, false));
+			o.L("    custom     final             " + Keyframe(data->custom3, nullptr, 0, false));
+		}
+		auto* node = a->GetFaceNodeSkinned();
+		if (!node) {
+			o.L("  face node  none (no BSFaceGenNiNode on the head)");
+		} else {
+			auto& rd = node->GetRuntimeData();
+			auto* nodeData = rd.animationData.get();
+			o.L(std::format("  face node  \"{}\" flags 0x{:04X} last time {:.2f} | its animation data {:p} {} | {} shapes",
+				S(node->name.c_str()), rd.flags, rd.lastTime, static_cast<void*>(nodeData),
+				nodeData == data ? "(same as the actor's)" : "<-- NOT THE ACTOR'S ANIMATION DATA", node->GetChildren().size()));
+			for (auto& child : node->GetChildren()) {
+				if (!child) {
+					continue;
+				}
+				std::string extras;
+				for (std::uint16_t i = 0; i < child->extraDataSize; ++i) {
+					auto* x = child->extra ? child->extra[i] : nullptr;
+					if (x) {
+						extras += std::format(" {}({})", S(x->name.c_str()), x->GetRTTI() ? S(x->GetRTTI()->GetName()) : "?");
+					}
+				}
+				o.L(std::format("    shape  \"{}\" {} | hidden {} | extra data:{}", S(child->name.c_str()),
+					child->GetRTTI() ? S(child->GetRTTI()->GetName()) : "?", child->GetFlags().any(RE::NiAVObject::Flag::kHidden),
+					extras.empty() ? " none" : extras));
+			}
+		}
+		if (auto* base = a->GetActorBase(); base && base->headParts) {
+			for (std::int8_t i = 0; i < base->numHeadParts; ++i) {
+				auto* hp = base->headParts[i];
+				if (!hp) {
+					continue;
+				}
+				o.L(std::format("    head part {} type {} model \"{}\" | morphs race \"{}\" expression \"{}\" chargen \"{}\"", Label(hp),
+					static_cast<std::uint32_t>(hp->type.underlying()), S(hp->model.c_str()),
+					S(hp->morphs[0].model.c_str()), S(hp->morphs[1].model.c_str()), S(hp->morphs[2].model.c_str())));
+			}
+		}
+	}
+
 	void BodyDetail(Out& o, RE::Actor* a)
 	{
 		auto* root = a->Get3D(false);
@@ -391,6 +484,7 @@ namespace
 		o.L("  where      " + Where(a));
 		if (a->Is3DLoaded()) {
 			BodyDetail(o, a);
+			FaceDetail(o, a);
 		}
 		if (!a_isPlayer) {
 			o.L(std::format("  distance to player {:.0f} units   3D loaded {}", a->GetDistance(a_player), a->Is3DLoaded()));
@@ -465,7 +559,7 @@ namespace
 
 		SYSTEMTIME t{};
 		GetLocalTime(&t);
-		o.L("Snapshot 1.1.1 troubleshooting report");
+		o.L("Snapshot 2 troubleshooting report");
 		o.L(std::format("Taken {:04}-{:02}-{:02} {:02}:{:02}:{:02}   game runtime {}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, REL::Module::get().version().string()));
 		if (const auto cal = RE::Calendar::GetSingleton()) {
 			char buf[256]{};
@@ -597,6 +691,10 @@ namespace
 			o.L("    " + Where(a));
 			o.f << Factions(a);
 		}
+
+		// ---- global variables (mod-made ones first)
+		o.H("GLOBAL VARIABLES (current value, form id, plugin)");
+		CombatWatch::DumpGlobals(o.f);
 
 		// ---- load order and SKSE plugins
 		o.H("LOAD ORDER");
@@ -752,12 +850,38 @@ namespace
 	void OnMessage(SKSE::MessagingInterface::Message* a_msg)
 	{
 		Journal::OnMessage(a_msg);
-		if (a_msg->type == SKSE::MessagingInterface::kInputLoaded) {
-			static InputSink sink;
-			if (const auto mgr = RE::BSInputDeviceManager::GetSingleton()) {
-				mgr->AddEventSink(&sink);
-				logger::info("Hotkey listener installed");
+		if (!a_msg) return;
+		switch (a_msg->type)
+		{
+		case SKSE::MessagingInterface::kDataLoaded:
+			GhostWatch::Start();
+			CombatWatch::Start();
+			break;
+		case SKSE::MessagingInterface::kPreLoadGame:
+			GhostWatch::Pause();
+			CombatWatch::Pause();
+			break;
+		case SKSE::MessagingInterface::kPostLoadGame:
+			if (a_msg->data) {  // load succeeded
+				GhostWatch::Resume();
+				CombatWatch::Resume();
 			}
+			break;
+		case SKSE::MessagingInterface::kNewGame:
+			GhostWatch::Resume();
+			CombatWatch::Resume();
+			break;
+		case SKSE::MessagingInterface::kInputLoaded:
+			{
+				static InputSink sink;
+				if (const auto mgr = RE::BSInputDeviceManager::GetSingleton()) {
+					mgr->AddEventSink(&sink);
+					logger::info("Hotkey listener installed");
+				}
+			}
+			break;
+		default:
+			break;
 		}
 	}
 }
@@ -765,7 +889,7 @@ namespace
 SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
 	SKSE::Init(a_skse);
-	logger::info("Snapshot 1.1.1 loading; game runtime {}", REL::Module::get().version().string());
+	logger::info("Snapshot 2 loading; game runtime {}", REL::Module::get().version().string());
 	LoadSettings();
 	SKSE::GetMessagingInterface()->RegisterListener(OnMessage);
 	return true;

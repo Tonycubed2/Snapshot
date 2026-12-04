@@ -1,0 +1,8 @@
+NEW: CombatWatch. Written to find why the player sometimes deals zero damage while followers are fine. Everything goes into one timeline file, SKSE\Snapshot\CombatWatch.log
+For the player and every follower, teammate and summon: COMBAT START and COMBAT END lines with the combat actor values (weapon speed, attack damage, melee and unarmed damage, critical chance, speed, paralysis, invisibility, aggression, confidence, health, stamina), the ghost flag, weapon drawn, attacking, knock, blocking, the equipped weapons and every active magic effect with the plugin it came from
+Every hit the player or a follower lands, and every hit they take, one line each. At COMBAT END it logs how many hits that actor landed during the fight and flags NOTHING REGISTERED when it is zero
+Every global variable that changes value is logged within half a second, tagged [MOD] when it was made by a mod plugin. Game clock globals are skipped, and a global that keeps changing is muted after 40 changes
+NEW: the report has a GLOBAL VARIABLES section: every global with its current value, form id and plugin, mod-made ones first
+NEW: GhostWatch. Checks every loaded actor twice a second and logs the exact moment one turns into a ghost (invulnerable), with the actor and every active magic effect on it, to SKSE\Snapshot\GhostWatch.log
+NEW: the report shows the face data of every loaded NPC (expression, modifier, phoneme and custom animation data, blinking, the face node and its shapes, head parts and their morph files)
+CHANGED: the version number is now a whole number

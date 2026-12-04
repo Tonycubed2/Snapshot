@@ -18,9 +18,29 @@ says "Data Collected" and shows the folder it wrote.
 Requires: SKSE, Address Library for SKSE Plugins. Skyrim SE 1.5.97 and AE.
 Optional: SKSE Menu Framework (needed for the Progress Journal restore page).
 
+## Why does the player sometimes deal no damage? CombatWatch (new in 2)
+
+Built to find out why the player sometimes deals zero damage while followers are fine. Everything goes into
+one timeline file, `Documents\My Games\Skyrim Special Edition\SKSE\Snapshot\CombatWatch.log`:
+- **COMBAT START / END** for the player and every follower, teammate and summon, each with the combat actor
+  values (weapon speed, attack damage, melee and unarmed damage, critical chance, speed, paralysis,
+  invisibility, aggression, confidence, health, stamina), ghost flag, weapon drawn, attacking, knock,
+  blocking, equipped weapons and every active magic effect with the plugin it came from
+- **HIT LANDED / HIT TAKEN**: every hit the player or a follower lands or takes. At COMBAT END it logs how
+  many hits that actor landed during the fight, and flags **NOTHING REGISTERED** when it is zero
+- **GLOBAL**: the moment any global variable changes value (checked every 500 ms), tagged `[MOD]` when a mod
+  plugin made it; game clock globals are skipped and a global that keeps changing is muted after 40 changes
+
+The report also has a **GLOBAL VARIABLES** section: every global with its value, form id and plugin, mod-made first.
+
+## GhostWatch (new in 2)
+
+Checks every loaded actor twice a second and logs the exact moment one turns into a ghost (invulnerable), with
+the actor and every active magic effect on it, to `SKSE\Snapshot\GhostWatch.log`.
+
 ## Floating / hovering NPCs (new in 1.2.0)
 
-For every loaded NPC the report now also shows why it may look like it floats while it really stands on the
+For every loaded NPC the report also shows why it may look like it floats while it really stands on the
 ground:
 - **body**: how high its bones, feet and head are drawn above its real position, with a
   "BOTH FEET OFF THE GROUND" flag

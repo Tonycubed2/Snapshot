@@ -1,10 +1,11 @@
 name: Upload to Nexus Mods
 
-# Manual release: Actions tab -> "Upload to Nexus Mods" -> Run workflow.
-# Nothing is built here. The zip is the one Tony built on his PC, committed as
-# dist/Snapshot-<version>.zip. This workflow:
+# Automatic: pushing a new dist/Snapshot-<version>.zip to main uploads it. The version comes from the VERSION file
+# in the repository root, the changelog from nexus-changelog.txt (one line per entry).
+# Manual fallback: Actions tab -> "Upload to Nexus Mods" -> Run workflow (fill in the version; the changelog is optional).
+# Nothing is built here. The zip is the one Tony built on his PC, committed as dist/Snapshot-<version>.zip. This workflow:
 #   1. checks the zip holds the DLL, the INI and the GPL text,
-#   2. creates the GitHub release v<version> (pre-release) with the zip attached, unless it exists,
+#   2. creates the GitHub release v<version> (pre-release only when asked) with the zip attached, unless it exists,
 #   3. uploads the zip to Nexus as a new version of the main file, with the changelog.
 #
 # Needs, in the "nexus" environment (Settings -> Environments -> nexus):
@@ -13,13 +14,18 @@ name: Upload to Nexus Mods
 #   variable NEXUSMODS_MOD_ID   - optional; "Unique Mod ID" (same dialog), default 7318624471991
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "dist/*.zip"
   workflow_dispatch:
     inputs:
       version:
-        description: "Version (e.g. 1.1.0): uploads dist/Snapshot-<version>.zip, release tag v<version>"
-        required: true
+        description: "Version (e.g. 2): uploads dist/Snapshot-<version>.zip, release tag v<version>. Empty = the VERSION file"
+        required: false
+        default: ""
       changelog:
-        description: "Changelog text (plain text; use ' | ' to separate lines)"
+        description: "Changelog text (plain text; use ' | ' to separate lines). Empty = nexus-changelog.txt"
         required: false
         default: ""
       display_name:
@@ -55,9 +61,32 @@ jobs:
         with:
           ref: main
 
+      - name: Work out the version and the changelog
+        id: info
+        env:
+          IN_VERSION: ${{ inputs.version }}
+          IN_CHANGELOG: ${{ inputs.changelog }}
+        run: |
+          version="$IN_VERSION"
+          if [ -z "$version" ]; then version=$(tr -d ' \r\n' < VERSION); fi
+          if [ -z "$version" ]; then echo "::error::No version: the VERSION file is empty and none was typed in"; exit 1; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ -n "$IN_CHANGELOG" ]; then
+            text=$(printf '%s\n' "$IN_CHANGELOG" | sed 's/ | /\n/g')
+          elif [ -f nexus-changelog.txt ]; then
+            text=$(tr -d '\r' < nexus-changelog.txt)
+          else
+            text="Snapshot $version"
+          fi
+          {
+            echo "text<<CHANGELOG_EOF"
+            printf '%s\n' "$text"
+            echo "CHANGELOG_EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Make sure the zip is there and complete
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ steps.info.outputs.version }}
         run: |
           zip="dist/Snapshot-$VERSION.zip"
           if [ ! -f "$zip" ]; then echo "::error::$zip is not in the repository"; exit 1; fi
@@ -67,22 +96,11 @@ jobs:
           done
           cp "$zip" Snapshot.zip
 
-      - name: Format changelog
-        id: log
-        env:
-          TEXT: ${{ inputs.changelog }}
-        run: |
-          {
-            echo "text<<CHANGELOG_EOF"
-            printf '%s\n' "$TEXT" | sed 's/ | /\n/g'
-            echo "CHANGELOG_EOF"
-          } >> "$GITHUB_OUTPUT"
-
       - name: Create the GitHub release (source tag for the GPL notice)
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
-          NOTES: ${{ steps.log.outputs.text }}
+          VERSION: ${{ steps.info.outputs.version }}
+          NOTES: ${{ steps.info.outputs.text }}
           PRE: ${{ inputs.prerelease }}
         run: |
           tag="v$VERSION"
@@ -101,8 +119,8 @@ jobs:
           api_key: ${{ secrets.NEXUSMODS_API_KEY }}
           file_id: ${{ vars.NEXUSMODS_FILE_ID || '8411175' }}
           filename: Snapshot.zip
-          display_name: ${{ inputs.display_name }}
-          version: ${{ inputs.version }}
+          display_name: ${{ inputs.display_name || 'Snapshot' }}
+          version: ${{ steps.info.outputs.version }}
           mod_id: ${{ vars.NEXUSMODS_MOD_ID || '7318624471991' }}
-          changelog: ${{ steps.log.outputs.text }}
+          changelog: ${{ steps.info.outputs.text }}
           update_mod_version: true
