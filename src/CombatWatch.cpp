@@ -19,6 +19,7 @@ namespace CombatWatch
 	{
 		std::atomic<bool> g_active{ false };
 		std::atomic<bool> g_started{ false };
+		bool              g_enabled = false;  // [CombatWatch] bEnabled in Snapshot.ini (off by default)
 
 		std::mutex    g_lock;  // guards g_log and g_hits
 		std::ofstream g_log;
@@ -73,9 +74,17 @@ namespace CombatWatch
 		{
 			std::scoped_lock l{ g_lock };
 			if (g_log.is_open()) {
-				g_log << a_line << '\n';
-				g_log.flush();
+				g_log << a_line << '\n';  // flushed by the poll thread about twice a second, not on the game thread
 			}
+		}
+
+		void LoadSettings()
+		{
+			const auto ini = fs::absolute("Data\\SKSE\\Plugins\\Snapshot.ini").string();
+			char       buf[16]{};
+			GetPrivateProfileStringA("CombatWatch", "bEnabled", "0", buf, sizeof(buf), ini.c_str());
+			g_enabled = std::atoi(buf) != 0;
+			logger::info("CombatWatch settings: enabled {}", g_enabled);
 		}
 
 		// the player, followers, teammates and summons of the player
@@ -283,6 +292,12 @@ namespace CombatWatch
 		{
 			while (true) {
 				std::this_thread::sleep_for(std::chrono::milliseconds(500));
+				{
+					std::scoped_lock l{ g_lock };
+					if (g_log.is_open()) {
+						g_log.flush();
+					}
+				}
 				if (g_active) {
 					if (const auto tasks = SKSE::GetTaskInterface()) {
 						tasks->AddTask([]() { PollGlobals(); });
@@ -317,6 +332,11 @@ namespace CombatWatch
 
 	void Start()
 	{
+		LoadSettings();
+		if (!g_enabled) {
+			logger::info("CombatWatch: off (set bEnabled=1 under [CombatWatch] in Snapshot.ini to turn it on)");
+			return;
+		}
 		OpenLog();
 		if (const auto holder = RE::ScriptEventSourceHolder::GetSingleton()) {
 			holder->AddEventSink<RE::TESCombatEvent>(&g_sinks);
@@ -331,6 +351,9 @@ namespace CombatWatch
 
 	void Pause()
 	{
+		if (!g_enabled) {
+			return;
+		}
 		g_active = false;
 		g_lastGlobals.clear();
 		g_globalChanges.clear();
@@ -338,6 +361,9 @@ namespace CombatWatch
 
 	void Resume()
 	{
+		if (!g_enabled) {
+			return;
+		}
 		g_lastGlobals.clear();  // the next poll is the baseline for the loaded save
 		g_globalChanges.clear();
 		{

@@ -7,7 +7,7 @@
 //        physics state, graph variables, animation clips playing) - to find what makes an NPC look like it floats.
 // 1.3.0: GhostWatch - polls IsGhost() on every loaded actor every 500 ms; logs to GhostWatch.log the moment
 //        any actor's ghost flag flips from false to true, with their active magic effects, to find what set it.
-// 2:    CombatWatch - logs combat start/end, every hit landed or taken, and every global variable change for the
+// 2:    CombatWatch (3: off by default, bEnabled in Snapshot.ini; log buffered) - logs combat start/end, every hit landed or taken, and every global variable change for the
 //        player and all followers (with their combat actor values and active effects) to CombatWatch.log; the report
 //        also gets a GLOBAL VARIABLES section. Built to find why the player sometimes deals zero damage.
 #include "Journal.h"
@@ -19,7 +19,7 @@
 #include <set>
 
 SKSEPluginInfo(
-	.Version = REL::Version{ 2, 0, 0, 0 },
+	.Version = REL::Version{ 3, 0, 0, 0 },
 	.Name = "Snapshot"sv,
 	.Author = "tonycubed2"sv,
 	.StructCompatibility = SKSE::StructCompatibility::Independent,
@@ -559,7 +559,7 @@ namespace
 
 		SYSTEMTIME t{};
 		GetLocalTime(&t);
-		o.L("Snapshot 2 troubleshooting report");
+		o.L("Snapshot 3 troubleshooting report");
 		o.L(std::format("Taken {:04}-{:02}-{:02} {:02}:{:02}:{:02}   game runtime {}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, REL::Module::get().version().string()));
 		if (const auto cal = RE::Calendar::GetSingleton()) {
 			char buf[256]{};
@@ -889,7 +889,7 @@ namespace
 SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
 	SKSE::Init(a_skse);
-	logger::info("Snapshot 2 loading; game runtime {}", REL::Module::get().version().string());
+	logger::info("Snapshot 3 loading; game runtime {}", REL::Module::get().version().string());
 	LoadSettings();
 	SKSE::GetMessagingInterface()->RegisterListener(OnMessage);
 	return true;

@@ -18,7 +18,9 @@ says "Data Collected" and shows the folder it wrote.
 Requires: SKSE, Address Library for SKSE Plugins. Skyrim SE 1.5.97 and AE.
 Optional: SKSE Menu Framework (needed for the Progress Journal restore page).
 
-## Why does the player sometimes deal no damage? CombatWatch (new in 2)
+## Why does the player sometimes deal no damage? CombatWatch (new in 2, off by default since 3)
+
+Turn it on only when a bug report asks for it: in `Data\SKSE\Plugins\Snapshot.ini` set `bEnabled=1` under `[CombatWatch]`, then restart the game.
 
 Built to find out why the player sometimes deals zero damage while followers are fine. Everything goes into
 one timeline file, `Documents\My Games\Skyrim Special Edition\SKSE\Snapshot\CombatWatch.log`:
@@ -103,6 +105,7 @@ Plugin log:
 Data\SKSE\Plugins\Snapshot.ini
   - [General]: key, hold time, number of saves, outdoor radius
   - [Journal]: Progress Journal on/off, position check interval (default 5 s), minimum move before a position is written (default 256 units)
+  - [CombatWatch]: on/off (off by default)
 
 ## Build
 
