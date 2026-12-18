@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(Snapshot VERSION 4.0.0 LANGUAGES CXX)
+project(Snapshot VERSION 8.0.0 LANGUAGES CXX RC)
 
 if("${PROJECT_SOURCE_DIR}" STREQUAL "${PROJECT_BINARY_DIR}")
 	message(FATAL_ERROR "in-source builds are not allowed")
@@ -31,6 +31,12 @@ add_library(${PROJECT_NAME} SHARED
 	src/CombatWatch.h
 	src/Html.cpp
 	src/Html.h
+	src/Live.cpp
+	src/Live.h
+	src/Undone.cpp
+	src/Undone.h
+	src/SessionLog.cpp
+	src/SessionLog.h
 	src/PCH.h
 )
 
@@ -66,6 +72,19 @@ target_link_options(${PROJECT_NAME}
 
 target_precompile_headers(${PROJECT_NAME} PRIVATE src/PCH.h)
 
-target_link_libraries(${PROJECT_NAME} PRIVATE CommonLibSSE::CommonLibSSE shell32 ole32)
+target_link_libraries(${PROJECT_NAME} PRIVATE CommonLibSSE::CommonLibSSE shell32 ole32 ws2_32)
 
 # No automatic copy: the finished DLL and PDB stay in build\Release\
+
+# ---------------------------------------------------------------- SnapshotLive.exe (Snapshot 5)
+# The live window for a second monitor (or an iPad). Plain Win32 + Winsock, no CommonLib. Serves app/ui.html (built in
+# as a resource) on port 8766 and passes /api/* on to Snapshot.dll inside the game (127.0.0.1:8765).
+add_executable(SnapshotLive WIN32
+	app/SnapshotLive.cpp
+	app/SnapshotLive.rc
+)
+target_compile_features(SnapshotLive PRIVATE cxx_std_23)
+target_compile_definitions(SnapshotLive PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(SnapshotLive PRIVATE /permissive- /EHsc /utf-8)
+set_target_properties(SnapshotLive PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")  # no VC++ runtime needed
+target_link_libraries(SnapshotLive PRIVATE ws2_32 shell32 iphlpapi advapi32)

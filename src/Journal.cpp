@@ -18,6 +18,7 @@
 // one event per line). Settings: [Journal] in Data\SKSE\Plugins\Snapshot.ini.
 
 #include "Journal.h"
+#include "Live.h"
 
 #include <Windows.h>
 
@@ -141,6 +142,11 @@ namespace Journal
 			}
 			g_out << '\n';
 			g_out.flush();
+			if (a_type != "SKILLS" && a_type != "POS") {
+				std::string text = a_type + (a_fields.empty() ? "" : "  " + a_fields);
+				std::replace(text.begin(), text.end(), '\t', ' ');
+				Live::Event("journal", text);
+			}
 		}
 
 		void OpenFile()

@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Snapshot Live</title>
+<style>
+:root{--bg:#121418;--panel:#1b1e24;--panel2:#22262e;--text:#e7e9ec;--muted:#98a0ab;--line:#2c3139;--accent:#5b9bff;--hp:#d9534f;--mp:#4a7fe0;--sp:#4caf50;--warn:#f0b429;--bad:#ef5350;--ok:#66bb6a;--chip:#2a2f38}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,Segoe UI,sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px solid var(--line);padding:8px 14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+header h1{font-size:16px;margin:0 6px 0 0}
+.pill{padding:2px 10px;border-radius:10px;font-size:12.5px;background:var(--chip)}
+.pill.on{background:#1f3d27;color:#9be7a8}.pill.off{background:#3d1f1f;color:#f3a3a3}.pill.wait{background:#3a3218;color:#f6d77a}
+.info{color:var(--muted);font-size:13px}
+.sp{flex:1}
+button{font:inherit;font-size:13px;padding:5px 11px;border-radius:6px;border:1px solid var(--line);background:var(--panel2);color:var(--text);cursor:pointer}
+button:hover{border-color:var(--accent)}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.good{background:#2e5d34;border-color:#2e5d34}button:disabled{opacity:.5;cursor:default}
+nav{display:flex;gap:4px;padding:8px 14px 0;background:var(--bg);position:sticky;top:45px;z-index:4;border-bottom:1px solid var(--line)}
+nav a{padding:7px 14px;border-radius:7px 7px 0 0;cursor:pointer;color:var(--muted);user-select:none}
+nav a.act{background:var(--panel);color:var(--text);border:1px solid var(--line);border-bottom-color:var(--panel)}
+nav a .c{font-size:11.5px;margin-left:5px;opacity:.75}
+main{padding:12px 14px 40px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(520px,1fr));gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.card.me{border-color:#3a5a8c}
+.card h2{font-size:16px;margin:0}.card .sub{color:var(--muted);font-size:12.5px;margin-bottom:6px}
+.bars{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:6px 0}
+.bar{height:16px;border-radius:4px;background:var(--panel2);position:relative;overflow:hidden;font-size:11px}
+.bar i{position:absolute;inset:0 auto 0 0;display:block}.bar span{position:relative;padding-left:5px;line-height:16px}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}
+.chip{font-size:12px;padding:1px 7px;border-radius:9px;background:var(--chip)}
+.chip.w{background:#4a3b12;color:#ffd666}.chip.b{background:#4d1f1f;color:#ff9c9c}.chip.g{background:#1f3d27;color:#9be7a8}
+.kv{display:grid;grid-template-columns:110px 1fr;gap:2px 8px;font-size:13px;margin:4px 0}.kv b{color:var(--muted);font-weight:500}
+.fix{margin-top:8px;padding:8px;border-radius:8px;background:var(--panel2)}
+.fix .last{color:var(--warn);font-size:12.5px;margin:4px 0}
+details{margin-top:6px}summary{cursor:pointer;color:var(--muted);font-size:13px;user-select:none}
+table{border-collapse:collapse;width:100%;font-size:12.5px}th,td{text-align:left;padding:3px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:500;position:sticky;top:0;background:var(--panel)}
+tr.cur td{background:#1d2a3d}tr.mark td{color:var(--muted);font-style:italic;background:#1a1d22}
+.scroll{max-height:320px;overflow:auto}
+.mono{font-family:Consolas,monospace;font-size:12px}
+.muted{color:var(--muted)}
+.filters{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
+.filters label{font-size:13px;color:var(--muted);display:flex;gap:4px;align-items:center}
+input[type=search]{padding:5px 9px;border-radius:6px;border:1px solid var(--line);background:var(--panel2);color:var(--text);min-width:240px}
+.ev{display:grid;grid-template-columns:78px 78px 1fr;gap:8px;padding:3px 6px;border-bottom:1px solid var(--line);font-size:13px}
+.ev .k{font-size:11.5px;text-transform:uppercase;letter-spacing:.04em}
+.k-package{color:#7fb3ff}.k-quest{color:#c39bff}.k-ghost{color:#ff8a80}.k-combat{color:#ffb74d}.k-journal{color:#81c784}.k-fix{color:#ffd54f}.k-game,.k-snapshot{color:#90a4ae}
+.new{animation:flash 2.5s}@keyframes flash{from{background:#3a4a20}to{background:transparent}}
+.empty{color:var(--muted);padding:30px;text-align:center}
+.waiting{max-width:560px;margin:60px auto;text-align:center;color:var(--muted)}.waiting h2{color:var(--text)}
+footer{color:var(--muted);font-size:12px;padding:6px 14px;border-top:1px solid var(--line)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Snapshot Live</h1>
+  <span id="status" class="pill wait">Connecting...</span>
+  <span id="gtime" class="info"></span>
+  <span class="sp"></span>
+  <button id="bSnap" title="Writes a full troubleshooting snapshot (report, logs, saves)">Take snapshot</button>
+  <button id="bSnapOpen" class="primary">Take snapshot + open report</button>
+  <button id="bLatest">Open newest report</button>
+</header>
+<nav id="tabs">
+  <a data-t="party" class="act">Party<span class="c" id="cParty"></span></a>
+  <a data-t="nearby">Nearby NPCs<span class="c" id="cNearby"></span></a>
+  <a data-t="quests">Quests<span class="c" id="cQuests"></span></a>
+  <a data-t="events">Events<span class="c" id="cEvents"></span></a>
+</nav>
+<main>
+  <div id="waiting" class="waiting" hidden></div>
+  <section id="t-party"><div class="grid" id="party"></div></section>
+  <section id="t-nearby" hidden>
+    <div class="filters"><input type="search" id="fNearby" placeholder="Filter by name, package, plugin..."></div>
+    <div class="card"><table><thead><tr><th>Name</th><th>Distance</th><th>Health</th><th>State</th><th>Current AI package</th><th>Plugin</th></tr></thead><tbody id="nearby"></tbody></table></div>
+  </section>
+  <section id="t-quests" hidden>
+    <div class="filters"><input type="search" id="fQuests" placeholder="Filter quests..."><label><input type="checkbox" id="qAll"> Show background quests (no name)</label></div>
+    <div class="card"><table><thead><tr><th>Quest</th><th>Stage</th><th>Editor ID</th><th>Form ID</th><th>Plugin</th></tr></thead><tbody id="quests"></tbody></table></div>
+  </section>
+  <section id="t-events" hidden>
+    <div class="filters" id="evFilters"><input type="search" id="fEvents" placeholder="Filter events..."><button id="evPause">Pause</button></div>
+    <div class="card" id="events"></div>
+  </section>
+</main>
+<footer id="foot"></footer>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let live=null,tab='party',openState={},evAll=[],evLast=0,evPaused=false,questSeen={},questChanged={};
+const kinds=['package','quest','fix','ghost','combat','journal','game','snapshot'];const kindOn={};kinds.forEach(k=>kindOn[k]=true);
+
+document.querySelectorAll('#tabs a').forEach(a=>a.onclick=()=>{tab=a.dataset.t;document.querySelectorAll('#tabs a').forEach(x=>x.classList.toggle('act',x===a));
+  document.querySelectorAll('main>section').forEach(s=>s.hidden=s.id!=='t-'+tab);render();});
+
+async function post(url){try{await fetch(url,{method:'POST'});}catch(e){}}
+$('bSnap').onclick=()=>post('/api/snapshot?open=0');
+$('bSnapOpen').onclick=()=>post('/api/snapshot?open=1');
+$('bLatest').onclick=()=>post('/api/openlatest');
+$('evPause').onclick=()=>{evPaused=!evPaused;$('evPause').textContent=evPaused?'Resume':'Pause';if(!evPaused)renderEvents();};
+['fNearby','fQuests','fEvents','qAll'].forEach(id=>$(id).addEventListener('input',()=>render()));
+kinds.forEach(k=>{const l=document.createElement('label');l.innerHTML=`<input type="checkbox" ${kindOn[k]?'checked':''}> <span class="k-${k}">${k}</span>`;
+  l.querySelector('input').onchange=e=>{kindOn[k]=e.target.checked;renderEvents();};$('evFilters').insertBefore(l,$('evPause'));});
+
+function pct(v){return v[1]>0?Math.max(0,Math.min(100,v[0]/v[1]*100)):0}
+function bar(v,c,l){return `<div class="bar"><i style="width:${pct(v)}%;background:${c}"></i><span>${l} ${Math.round(v[0])}/${Math.round(v[1])}</span></div>`}
+function chips(a){const c=[];
+  if(a.dead)c.push(['dead','b']);if(a.disabled)c.push(['disabled','b']);if(a.combat)c.push(['in combat'+(a.target?': '+a.target:''),'w']);
+  if(a.ghost)c.push(['GHOST (invulnerable)','b']);if(a.killmove)c.push(['KILL MOVE','b']);if(a.ragdoll)c.push(['ragdoll','w']);
+  if(a.sit&&a.sit!=='normal')c.push([a.sit,'w']);if(a.knock&&a.knock!=='normal')c.push(['knock: '+a.knock,'w']);
+  if(a.animDriven)c.push(['animation driven','w']);if(a.synced)c.push(['synced animation','w']);
+  if(a.sneak)c.push(['sneaking','']);if(a.drawn)c.push(['weapon drawn','']);if(a.mount)c.push(['mounted','']);if(a.hostile)c.push(['hostile','b']);
+  if(!c.length)c.push(['normal','g']);return `<div class="chips">${c.map(x=>`<span class="chip ${x[1]}">${esc(x[0])}</span>`).join('')}</div>`}
+function det(key,title,body,defOpen){const o=key in openState?openState[key]:defOpen;return `<details data-k="${esc(key)}" ${o?'open':''}><summary>${title}</summary>${body}</details>`}
+function secs(s){if(s<0)return '';s=Math.round(s);if(s<60)return s+' s';if(s<3600)return Math.floor(s/60)+' min '+(s%60)+' s';return Math.floor(s/3600)+' h '+Math.floor(s%3600/60)+' min'}
+
+function fixBox(a){const f=a.fix;if(!f)return '';
+  let h=`<div class="fix"><b>Animation stuck?</b>`;
+  if(f.last)h+=`<div class="last">${esc(f.last)}</div>`;
+  if(f.awaiting)h+=`<div>Did it work? <button class="good" onclick="fixResult('${a.id}',1)">Yes, fixed</button> <button onclick="fixNext('${a.id}')">No - try the next fix</button></div>`;
+  else h+=`<button onclick="fixRun('${a.id}')">Fix animation</button> <span class="muted">${f.nextName?`next: ${esc(f.nextName)} (${f.next+1} of ${f.total})`:''}</span>`;
+  return h+`<div class="muted mono" style="margin-top:5px">${esc(a.anim||'')}</div></div>`}
+async function fixRun(id){await post('/api/fix?actor='+id);poll();}
+async function fixResult(id,ok){await post('/api/fixresult?actor='+id+'&ok='+ok);poll();}
+async function fixNext(id){await post('/api/fixresult?actor='+id+'&ok=0');await post('/api/fix?actor='+id);poll();}
+
+function card(a,me){
+  let h=`<div class="card ${me?'me':''}"><h2>${esc(a.name||a.id)}${me?' <span class="muted">(you)</span>':''}</h2>
+  <div class="sub">level ${a.level} ${esc(a.race)} &middot; ${a.id} &lt;${esc(a.plugin)}&gt;${me?'':' &middot; '+Math.round(a.dist)+' units away'}</div>
+  <div class="bars">${bar(a.hp,'var(--hp)','HP')}${bar(a.mp,'var(--mp)','MP')}${bar(a.sp,'var(--sp)','SP')}</div>${chips(a)}
+  <div class="kv"><b>Where</b><span>${esc(a.where)}</span>`;
+  if(!me)h+=`<b>AI package</b><span>${a.pkg.name?`<b style="color:var(--text)">${esc(a.pkg.name)}</b> <span class="muted">${esc(a.pkg.type)} &middot; ${a.pkg.id} &lt;${esc(a.pkg.plugin)}&gt;</span>`:'<span class="muted">(none)</span>'}</span>`;
+  h+=`</div>`+fixBox(a);
+  if(!me){const hist=a.history||[];
+    let t=`<div class="scroll"><table><thead><tr><th>When (PC)</th><th>When (game)</th><th>Package</th><th>Type</th><th>How long</th><th>Where</th></tr></thead><tbody>`;
+    hist.forEach(e=>{t+=e.marker?`<tr class="mark"><td class="mono">${esc(e.real.slice(11))}</td><td colspan="5">--- ${esc(e.pkg)} ---</td></tr>`:
+      `<tr class="${e.current?'cur':''}"><td class="mono" title="${esc(e.real)}">${esc(e.real.slice(11))}</td><td>${esc(e.game)}</td><td>${esc(e.pkg)}</td><td>${esc(e.type)}</td><td>${secs(e.secs)}${e.current?' (now)':''}</td><td>${esc(e.where)}</td></tr>`;});
+    t+=`</tbody></table></div>`;h+=det('h'+a.id,`AI package history (${hist.filter(e=>!e.marker).length} of last 50)`,hist.length?t:'<div class="muted">nothing yet</div>',true);}
+  if(a.effects&&a.effects.length){let t='<table><tbody>'+a.effects.map(e=>`<tr><td>${esc(e.name)}</td><td class="muted">${esc(e.from)} &lt;${esc(e.plugin)}&gt;</td><td>${e.mag}</td><td>${e.left<0?'':Math.round(e.left)+' s'}</td></tr>`).join('')+'</tbody></table>';
+    h+=det('e'+a.id,`Active magic effects (${a.effects.length})`,`<div class="scroll">${t}</div>`,false);}
+  return h+`</div>`}
+
+const scrollState={};
+function render(){
+  document.querySelectorAll('details[data-k]').forEach(d=>{openState[d.dataset.k]=d.open;const sc=d.querySelector('.scroll');if(sc)scrollState[d.dataset.k]=sc.scrollTop;});
+  requestAnimationFrame(()=>document.querySelectorAll('details[data-k]').forEach(d=>{const sc=d.querySelector('.scroll');if(sc&&scrollState[d.dataset.k])sc.scrollTop=scrollState[d.dataset.k];}));
+  const w=$('waiting');
+  if(!live||!live.connected||!live.inGame){
+    w.hidden=false;document.querySelectorAll('main>section').forEach(s=>s.hidden=true);
+    w.innerHTML=!live||!live.connected?'<h2>Waiting for Skyrim</h2><p>Start the game with Snapshot 5 installed. This window connects by itself.</p>':'<h2>Skyrim is running</h2><p>Load a save to see live data.</p>';
+    return;}
+  w.hidden=true;document.querySelectorAll('main>section').forEach(s=>s.hidden=s.id!=='t-'+tab);
+  $('cParty').textContent=1+live.followers.length;$('cNearby').textContent=live.nearby.length;
+  if(tab==='party'){$('party').innerHTML=card(live.player,true)+live.followers.map(f=>card(f,false)).join('')+(live.followers.length?'':'<div class="card empty">No followers right now.</div>');}
+  if(tab==='nearby'){const q=$('fNearby').value.toLowerCase();
+    $('nearby').innerHTML=live.nearby.filter(a=>!q||JSON.stringify(a).toLowerCase().includes(q)).map(a=>`<tr><td><b>${esc(a.name||a.id)}</b> <span class="muted mono">${a.id}</span></td><td>${Math.round(a.dist)}</td>
+      <td style="min-width:110px">${bar(a.hp,'var(--hp)','')}</td><td>${chips(a)}</td><td>${esc(a.pkg.name)} <span class="muted">${esc(a.pkg.type)}</span></td><td class="muted">${esc(a.plugin)}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">No NPCs nearby.</td></tr>';}
+  const named=live.quests.filter(x=>x.name);$('cQuests').textContent=named.length;
+  if(tab==='quests'){const q=$('fQuests').value.toLowerCase(),all=$('qAll').checked;
+    const list=live.quests.filter(x=>(all||x.name)&&(!q||JSON.stringify(x).toLowerCase().includes(q))).sort((a,b)=>(questChanged[b.id]||0)-(questChanged[a.id]||0)||(a.name||a.edid).localeCompare(b.name||b.edid));
+    $('quests').innerHTML=list.map(x=>`<tr class="${Date.now()-(questChanged[x.id]||0)<60000?'cur':''}"><td>${esc(x.name||'(no name)')}${x.active?' <span class="chip g">tracked</span>':''}</td><td>${x.stage}</td><td class="mono">${esc(x.edid)}</td><td class="mono">${x.id}</td><td class="muted">${esc(x.plugin)}</td></tr>`).join('');}
+  if(tab==='events')renderEvents();
+}
+function renderEvents(){if(evPaused)return;const q=$('fEvents').value.toLowerCase();
+  const list=evAll.filter(e=>kindOn[e.kind]!==false&&(!q||(e.text+e.kind).toLowerCase().includes(q))).slice(-400).reverse();
+  $('events').innerHTML=list.map(e=>`<div class="ev ${e.id>evFlash?'new':''}"><span class="mono muted">${esc(e.time.slice(11))}</span><span class="k k-${esc(e.kind)}">${esc(e.kind)}</span><span>${esc(e.text)}</span></div>`).join('')||'<div class="empty">No events yet.</div>';}
+let evFlash=0;
+
+async function poll(){
+  try{const r=await fetch('/api/live',{cache:'no-store'});live=await r.json();}catch(e){live=null;}
+  const st=$('status');
+  if(!live||!live.connected){st.className='pill off';st.textContent='Waiting for Skyrim';$('gtime').textContent='';}
+  else if(!live.inGame){st.className='pill wait';st.textContent='Main menu / loading';$('gtime').textContent='';}
+  else{st.className='pill on';st.textContent=live.paused?'Connected (game paused / in a menu)':'Connected';
+    $('gtime').textContent=(live.gameTime||'')+(live.weather?' · '+live.weather:'');
+    live.quests.forEach(q=>{if(questSeen[q.id]!==undefined&&questSeen[q.id]!==q.stage)questChanged[q.id]=Date.now();questSeen[q.id]=q.stage;});}
+  render();
+}
+async function pollEvents(){
+  if(!live||!live.connected)return;
+  try{const r=await fetch('/api/events?since='+evLast,{cache:'no-store'});const d=await r.json();
+    if(d.last<evLast){evAll=[];evLast=0;return;}  // the game was restarted
+    if(d.events.length){evFlash=evLast;evAll=evAll.concat(d.events).slice(-1500);evLast=d.last;$('cEvents').textContent=evAll.length;if(tab==='events')renderEvents();}}catch(e){}
+}
+async function info(){try{const r=await fetch('/app/info');const d=await r.json();
+  $('foot').textContent=d.allowNetwork&&d.lan.length?'Open on your iPad / phone: '+d.lan.join('  or  '):'Only this PC can open this page. For an iPad, set bAllowNetwork=1 in SnapshotLive.ini (next to SnapshotLive.exe).';}catch(e){$('foot').textContent='';}}
+poll();pollEvents();info();setInterval(poll,1000);setInterval(pollEvents,1000);
+</script>
+</body>
+</html>

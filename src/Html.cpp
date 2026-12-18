@@ -206,6 +206,8 @@ namespace Html
 				{ "GLOBAL VARIABLES", "Global variables", "Game data" },
 				{ "LOAD ORDER", "Load order", "Setup" },
 				{ "SKSE PLUGINS", "SKSE plugins", "Setup" },
+				{ "UNDONE MOD CHANGES", "Undone mod changes", "Setup" },
+				{ "LAST SESSION", "Last session", "Setup" },
 			};
 			for (auto& m : maps) {
 				if (StartsWith(t, m.prefix)) {

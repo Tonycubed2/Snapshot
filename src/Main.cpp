@@ -14,10 +14,26 @@
 //        "Settings" page (every Snapshot.ini setting with buttons, sliders and checkboxes, saved at once).
 //        HTML report (Html.cpp) next to the text report, optionally opened in the browser when done.
 //        The GhostWatch / CombatWatch / Progress Journal logs are now copied into each snapshot too.
+// 5:    Live (Live.cpp): live data for SnapshotLive.exe (second monitor / iPad), followers' AI package history
+//        (last 50 changes each, also in the report), and Fix animation (F1 > Snapshot > Fix Animations, or the app).
+// 6:    Worn gear vs what is drawn, for the player and followers (GearDetail): the skin and its body/hands addon, what the
+//        inventory says is worn per slot, every biped slot actually drawn (3rd and 1st person: item, armor addon, model,
+//        3D node attached or hidden), changes still waiting to be drawn, and every shape in the 3D. Marks
+//        "DRAWN BUT NOT WORN", "WORN BUT NOT DRAWN", "CHANGE NOT APPLIED YET" and "NO HANDS". Built for 2026-12-15
+//        (Ustengrav): armor stayed on the player after unequipping it, and the hands were gone.
+// 7:    "CHANGE NOT APPLIED YET" was shown on every drawn slot in 6: the buffered slots are empty when nothing is
+//        waiting, which is the normal state. Now it is shown only when something is really waiting to be drawn.
+// 8:    Undone mod changes (Undone.cpp): for the current cell, every plugin that edits the cell and its references is read
+//        from its file and compared field by field; REVERTED / OUTDATED changes, rated major or minor, with what to do.
+//        Last session (SessionLog.cpp): how the previous game session ended and the errors it kept running through,
+//        grouped by mod (The Watcher's LastSession.txt is included when present). Ideas inspired by BlackBox.
 #include "Journal.h"
+#include "Undone.h"
+#include "SessionLog.h"
 #include "GhostWatch.h"
 #include "CombatWatch.h"
 #include "Html.h"
+#include "Live.h"
 #include "SKSEMenuFramework.h"
 #include <Windows.h>
 #include <shellapi.h>
@@ -29,7 +45,7 @@
 #include <set>
 
 SKSEPluginInfo(
-	.Version = REL::Version{ 4, 0, 0, 0 },
+	.Version = REL::Version{ 8, 0, 0, 0 },
 	.Name = "Snapshot"sv,
 	.Author = "tonycubed2"sv,
 	.StructCompatibility = SKSE::StructCompatibility::Independent,
@@ -74,6 +90,7 @@ namespace
 		g_openBrowser = std::atoi(buf) != 0;
 		logger::info("Settings: key {} hold {}s saves {} radius {} html {} open in browser {}", g_key, g_holdSecs, g_saves, g_radius, g_html, g_openBrowser);
 		Journal::LoadSettings(ini);
+		Live::LoadSettings(ini);
 	}
 
 	void ShowNotification(const char* a_text)
@@ -498,6 +515,142 @@ namespace
 		}
 	}
 
+	// Snapshot 6: what the character wears (inventory) next to what is really drawn on the body (the biped, 3rd and
+	// 1st person), the skin (body / hands) and every shape in the 3D. Built for "armor stays on after unequipping,
+	// no hands": it shows a piece drawn but no longer worn, a piece worn but not drawn, a change still waiting
+	// (buffered), and whether the hands slot (33) has anything drawn at all.
+	const char* kSlotNames[32] = { "Head", "Hair", "Body", "Hands", "Forearms", "Amulet", "Ring", "Feet", "Calves", "Shield", "Tail", "LongHair",
+		"Circlet", "Ears", "Face/mouth", "Neck", "Chest primary", "Back", "Misc1", "Pelvis primary", "Decapitate head", "Decapitate",
+		"Pelvis secondary", "Leg right", "Leg left", "Face jewelry", "Chest secondary", "Shoulder", "Arm left", "Arm right", "Misc2", "FX01" };
+
+	std::string NodeState(RE::NiAVObject* a_node, RE::NiAVObject* a_root)
+	{
+		if (!a_node) {
+			return "no 3D";
+		}
+		bool inTree = false;
+		bool hidden = false;
+		for (auto* n = a_node; n; n = n->parent) {
+			if (n->GetFlags().any(RE::NiAVObject::Flag::kHidden)) {
+				hidden = true;
+			}
+			if (n == a_root) {
+				inTree = true;
+				break;
+			}
+		}
+		return std::format("node \"{}\" {}{}", S(a_node->name.c_str()), inTree ? "attached to the body" : "NOT attached to the body", hidden ? ", HIDDEN" : "");
+	}
+
+	void BipedDetail(Out& o, RE::Actor* a, bool a_first, RE::TESObjectARMO* a_skin)
+	{
+		const char* view = a_first ? "1st person" : "3rd person";
+		auto*       root = a->Get3D(a_first);
+		const auto& bipPtr = a->GetBiped(a_first);
+		auto*       bip = bipPtr.get();
+		if (!bip) {
+			o.L(std::format("  drawn {}: no biped", view));
+			return;
+		}
+		o.L(std::format("  drawn {} (biped slots: item / armor addon / model / 3D node):", view));
+		for (std::uint32_t i = 0; i < RE::BIPED_OBJECTS::kTotal; ++i) {
+			const auto& b = bip->objects[i];
+			const auto& p = bip->bufferedObjects[i];
+			const bool  pending = (p.item || p.addon) && (p.item != b.item || p.addon != b.addon);  // an empty buffer is the normal state
+			if (!b.item && !b.addon && !b.partClone && !pending) {
+				continue;
+			}
+			std::string slot = i < 32 ? std::format("{} {}", 30 + i, kSlotNames[i]) : std::format("weapon {}", i);
+			std::string what = b.item == a_skin && a_skin ? "SKIN " + Label(b.item) : Label(b.item);
+			std::string line = std::format("    slot {}: {} | addon {} | model \"{}\" | {}{}", slot, what, Label(b.addon), b.part ? S(b.part->GetModel()) : std::string(),
+				NodeState(b.partClone.get(), root), b.skinned ? " | skinned" : "");
+			if (i < 32 && b.item && b.item != a_skin) {
+				auto* worn = a->GetWornArmor(static_cast<RE::BGSBipedObjectForm::BipedObjectSlot>(1u << i), true);
+				if (worn != b.item && b.item->IsArmor()) {
+					line += "   <-- DRAWN BUT NOT WORN";
+				}
+			}
+			o.L(line);
+			if (pending) {
+				o.L(std::format("        waiting to be drawn (buffered): {} | addon {}   <-- CHANGE NOT APPLIED YET", Label(p.item), Label(p.addon)));
+			}
+		}
+		for (std::uint32_t i = 0; i < 32; ++i) {
+			auto* worn = a->GetWornArmor(static_cast<RE::BGSBipedObjectForm::BipedObjectSlot>(1u << i), true);
+			if (worn && bip->objects[i].item != worn) {
+				o.L(std::format("    slot {} {}: worn {} but drawn {}   <-- WORN BUT NOT DRAWN", 30 + i, kSlotNames[i], Label(worn), Label(bip->objects[i].item)));
+			}
+		}
+		const auto& hands = bip->objects[RE::BIPED_OBJECTS::kHands];
+		if (!hands.partClone) {
+			o.L(std::format("    slot 33 Hands: nothing drawn ({})   <-- NO HANDS", hands.item ? "item " + Label(hands.item) + " but no 3D" : "no item"));
+		}
+	}
+
+	void GearDetail(Out& o, RE::Actor* a, bool a_isPlayer)
+	{
+		auto* base = a->GetActorBase();
+		auto* race = a->GetRace();
+		auto* skin = a->GetSkin();
+		o.L(std::format("  skin       {} (from {})", Label(skin), base && base->skin ? "the NPC" : "the race"));
+		if (skin && race) {
+			for (auto* arma : skin->armorAddons) {
+				if (arma && (arma->race == race || std::ranges::find(arma->additionalRaces, race) != arma->additionalRaces.end())) {
+					const std::size_t sex = base && base->GetSex() == RE::SEX::kFemale ? 1 : 0;
+					o.L(std::format("    skin addon {} slots {:#010x} model \"{}\" 1st person \"{}\"", Label(arma), arma->GetSlotMask().underlying(),
+						S(arma->bipedModels[sex].GetModel()), S(arma->bipedModel1stPersons[sex].GetModel())));
+				}
+			}
+		}
+		o.L("  worn (inventory, by slot):");
+		std::set<RE::TESObjectARMO*> listed;
+		for (std::uint32_t i = 0; i < 32; ++i) {
+			auto* worn = a->GetWornArmor(static_cast<RE::BGSBipedObjectForm::BipedObjectSlot>(1u << i), true);
+			if (worn && listed.insert(worn).second) {
+				o.L(std::format("    {} (slots {:#010x}, first slot {} {})", Label(worn), worn->GetSlotMask().underlying(), 30 + i, kSlotNames[i]));
+			}
+		}
+		if (listed.empty()) {
+			o.L("    nothing");
+		}
+		if (!a->Is3DLoaded()) {
+			o.L("  drawn      3D not loaded");
+			return;
+		}
+		BipedDetail(o, a, false, skin);
+		if (a_isPlayer) {
+			BipedDetail(o, a, true, skin);
+		}
+		for (bool first : { false, true }) {
+			if (first && !a_isPlayer) {
+				break;
+			}
+			auto* root = a->Get3D(first);
+			if (!root) {
+				continue;
+			}
+			std::vector<std::string> shapes;
+			RE::BSVisit::TraverseScenegraphGeometries(root, [&](RE::BSGeometry* g) {
+				bool hidden = false;
+				for (RE::NiAVObject* n = g; n; n = n->parent) {
+					if (n->GetFlags().any(RE::NiAVObject::Flag::kHidden)) {
+						hidden = true;
+						break;
+					}
+					if (n == root) {
+						break;
+					}
+				}
+				shapes.push_back(std::format("\"{}\" in \"{}\"{}", S(g->name.c_str()), g->parent ? S(g->parent->name.c_str()) : std::string(), hidden ? " HIDDEN" : ""));
+				return shapes.size() >= 300 ? RE::BSVisit::BSVisitControl::kStop : RE::BSVisit::BSVisitControl::kContinue;
+			});
+			o.L(std::format("  shapes in the {} 3D ({}):", first ? "1st person" : "3rd person", shapes.size()));
+			for (auto& s : shapes) {
+				o.L("    " + s);
+			}
+		}
+	}
+
 	void ActorDetail(Out& o, RE::Actor* a, RE::Actor* a_player, bool a_isPlayer)
 	{
 		auto base = a->GetActorBase();
@@ -524,6 +677,12 @@ namespace
 		if (!a_isPlayer) {
 			const auto pkg = a->GetCurrentPackage();
 			o.L("  CURRENT PACKAGE " + (pkg ? Label(pkg) + "  type " + S(pkg->GetObjectTypeName()) : std::string("(none)")));
+			if (const auto hist = Live::PackageHistory(a->GetFormID()); !hist.empty()) {
+				o.L("  AI package history this game session (newest first, last 50):");
+				for (auto& h : hist) {
+					o.L("    " + h);
+				}
+			}
 			o.L("  packages on NPC (in priority order):");
 			if (base) {
 				for (auto p : base->aiPackages.packages) {
@@ -543,6 +702,12 @@ namespace
 			}
 		}
 		o.L("  equipped: right " + Label(a->GetEquippedObject(false)) + " | left " + Label(a->GetEquippedObject(true)));
+		{
+			static const auto followerFac = RE::TESForm::LookupByID<RE::TESFaction>(0x0005C84E);  // CurrentFollowerFaction
+			if (a_isPlayer || a->IsPlayerTeammate() || (followerFac && a->IsInFaction(followerFac))) {
+				GearDetail(o, a, a_isPlayer);
+			}
+		}
 		o.L("  spells:");
 		if (base && base->actorEffects) {
 			for (std::uint32_t i = 0; i < base->actorEffects->numSpells; ++i) {
@@ -584,7 +749,7 @@ namespace
 
 		SYSTEMTIME t{};
 		GetLocalTime(&t);
-		o.L("Snapshot 4 troubleshooting report");
+		o.L("Snapshot 8 troubleshooting report");
 		o.L(std::format("Taken {:04}-{:02}-{:02} {:02}:{:02}:{:02}   game runtime {}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, REL::Module::get().version().string()));
 		if (const auto cal = RE::Calendar::GetSingleton()) {
 			char buf[256]{};
@@ -603,6 +768,12 @@ namespace
 				}
 			}
 			o.L("Open menus: " + (menus.empty() ? std::string("none") : menus));
+		}
+
+		// ---- (8) how the previous session ended
+		o.H("LAST SESSION (how the previous game session ended, errors it kept running through)");
+		for (const auto& l : SessionLog::ReportLines()) {
+			o.L(l);
 		}
 
 		// ---- player
@@ -720,6 +891,16 @@ namespace
 		// ---- global variables (mod-made ones first)
 		o.H("GLOBAL VARIABLES (current value, form id, plugin)");
 		CombatWatch::DumpGlobals(o.f);
+
+		// ---- (8) undone mod changes in the current cell
+		o.H("UNDONE MOD CHANGES IN THE CURRENT CELL (a later plugin undoing an earlier mod's edit)");
+		try {
+			for (const auto& l : Undone::Check(player->GetParentCell())) {
+				o.L(l.text);
+			}
+		} catch (const std::exception& e) {
+			o.L(std::string("  the check failed: ") + e.what());
+		}
 
 		// ---- load order and SKSE plugins
 		o.H("LOAD ORDER");
@@ -853,6 +1034,7 @@ namespace
 			}
 		}
 		SetStatus("Done: " + a_outDir.filename().string() + (html.empty() ? "" : " (with HTML report)"));
+		Live::Event("snapshot", "snapshot taken: " + a_outDir.string());
 		auto msg = "Data Collected\n\n" + a_outDir.string();
 		if (!html.empty()) {
 			msg += "\n\nTo read it in your web browser: F1 > Snapshot > Take Snapshot > View in browser";
@@ -988,6 +1170,37 @@ namespace
 		}
 	}
 
+	void OpenNewestSnapshot()
+	{
+		const auto root = OutRoot();
+		if (!root) {
+			return;
+		}
+		std::vector<fs::path> dirs;
+		std::error_code       ec;
+		for (auto& e : fs::directory_iterator(*root, ec)) {
+			if (e.is_directory(ec) && e.path().filename().string().starts_with("Snapshot_")) {
+				dirs.push_back(e.path());
+			}
+		}
+		if (!dirs.empty()) {
+			ViewInBrowser(*std::max_element(dirs.begin(), dirs.end()));
+		}
+	}
+
+	// SnapshotLive.exe sits next to Snapshot.dll; opened through the game, so a mod manager's virtual Data folder finds it
+	void OpenLiveApp()
+	{
+		const auto exe = fs::absolute("Data\\SKSE\\Plugins\\SnapshotLive.exe");
+		std::error_code ec;
+		if (!fs::exists(exe, ec)) {
+			SetStatus("SnapshotLive.exe was not found in Data\\SKSE\\Plugins.");
+			return;
+		}
+		OpenInShell(exe);
+		SetStatus("Snapshot Live opened. Drag its window to your second monitor; it remembers the spot.");
+	}
+
 	void __stdcall RenderSnapshotPage()
 	{
 		if (g_listDirty.exchange(false)) {
@@ -1017,6 +1230,15 @@ namespace
 		if (!g_html) {
 			Dim("The HTML report is turned off in Settings; \"View in browser\" still makes one for a snapshot when you click it.");
 		}
+
+		ImGuiMCP::SeparatorText("Live view (outside the game)");
+		ImGuiMCP::BeginDisabled(!Live::IsEnabled());
+		if (ImGuiMCP::Button("Open Snapshot Live (a window for your second monitor)")) {
+			OpenLiveApp();
+		}
+		ImGuiMCP::EndDisabled();
+		Dim(Live::IsEnabled() ? "Shows you, your followers (with their AI package history), nearby NPCs, quests and events as you play, and has Fix animation buttons." :
+		                        "The live part is off: turn it on in Settings.");
 
 		ImGuiMCP::SeparatorText("Your snapshots (newest first)");
 		if (ImGuiMCP::Button("Open the Snapshot folder")) {
@@ -1061,6 +1283,7 @@ namespace
 	// ---- page: Settings (every change is written to Snapshot.ini at once)
 	bool g_journalWanted = true;   // [Journal] bEnabled as saved (takes effect at the next game start)
 	bool g_combatWanted = false;   // CombatWatch on / off as last clicked
+	bool g_liveWanted = true;      // [Live] bEnabled as saved (takes effect at the next game start)
 
 	std::string Num(float a_value) { return std::format("{:g}", a_value); }
 
@@ -1149,6 +1372,15 @@ namespace
 		}
 		Dim(g_combatWanted ? "On now. No restart needed." : "Off.");
 
+		ImGuiMCP::SeparatorText("Live view (Snapshot Live window, Fix Animations)");
+		if (ImGuiMCP::Checkbox("Share live game data with Snapshot Live", &g_liveWanted)) {
+			WriteIni("Live", "bEnabled", g_liveWanted ? "1" : "0");
+		}
+		if (g_liveWanted != Live::IsEnabled()) {
+			Note(g_liveWanted ? "It starts the next time you start the game." : "It stops the next time you start the game.");
+		}
+		Dim(std::format("Only this PC can reach it (127.0.0.1, port {}). To use an iPad, turn that on in SnapshotLive.ini.", Live::Port()));
+
 		ImGuiMCP::SeparatorText("GhostWatch");
 		Dim("Always on: logs to SKSE\\Snapshot\\GhostWatch.log the moment any actor turns into a ghost (invulnerable).");
 
@@ -1162,6 +1394,8 @@ namespace
 			g_html = true;
 			g_openBrowser = false;
 			g_journalWanted = true;
+			g_liveWanted = true;
+			WriteIni("Live", "bEnabled", "1");
 			Journal::SetPositionSeconds(5.0f);
 			Journal::SetPositionMinMove(256.0f);
 			WriteIni("General", "iHotkey", "38");
@@ -1187,6 +1421,7 @@ namespace
 	{
 		g_journalWanted = Journal::IsEnabled();
 		g_combatWanted = CombatWatch::IsEnabled();
+		g_liveWanted = Live::IsEnabled();
 		if (!SKSEMenuFramework::IsInstalled()) {
 			logger::warn("SKSE Menu Framework not found - no F1 > Snapshot pages (the hotkey, the HTML report and the journal still work)");
 			return;
@@ -1194,8 +1429,9 @@ namespace
 		SKSEMenuFramework::SetSection("Snapshot");
 		SKSEMenuFramework::AddSectionItem("Take Snapshot", RenderSnapshotPage);
 		SKSEMenuFramework::AddSectionItem("Settings", RenderSettingsPage);
+		SKSEMenuFramework::AddSectionItem("Fix Animations", Live::RenderFixPage);
 		SKSEMenuFramework::AddSectionItem("Progress Journal", Journal::RenderMenuPage);
-		logger::info("F1 > Snapshot pages added: Take Snapshot, Settings, Progress Journal");
+		logger::info("F1 > Snapshot pages added: Take Snapshot, Settings, Fix Animations, Progress Journal");
 	}
 
 	// ---------------------------------------------------------------- hotkey
@@ -1229,6 +1465,7 @@ namespace
 	void OnMessage(SKSE::MessagingInterface::Message* a_msg)
 	{
 		Journal::OnMessage(a_msg);
+		Live::OnMessage(a_msg);
 		if (!a_msg) return;
 		switch (a_msg->type)
 		{
@@ -1266,11 +1503,20 @@ namespace
 	}
 }
 
+// (8) An orderly process end (ExitProcess) unloads the plugin with a non-null lpReserved; a crash never gets here.
+BOOL APIENTRY DllMain(HMODULE, DWORD a_reason, LPVOID a_reserved)
+{
+	if (a_reason == DLL_PROCESS_DETACH) SessionLog::OnDetach(a_reserved != nullptr);
+	return TRUE;
+}
+
 SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
 	SKSE::Init(a_skse);
-	logger::info("Snapshot 4 loading; game runtime {}", REL::Module::get().version().string());
+	logger::info("Snapshot 8 loading; game runtime {}", REL::Module::get().version().string());
 	LoadSettings();
+	SessionLog::Start();
+	Live::SetCallbacks([](bool a_open) { RequestSnapshot(a_open); }, []() { OpenNewestSnapshot(); });
 	SKSE::GetMessagingInterface()->RegisterListener(OnMessage);
 	return true;
 }

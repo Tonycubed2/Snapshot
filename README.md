@@ -2,6 +2,22 @@
 
 A troubleshooting snapshot for bug reports, by tonycubed2: hold L for 8 seconds in game and it writes a report of the game's state and copies the newest saves and all logs. This folder is the Skyrim SE/AE version (SKSE).
 
+## Undone mod changes and Last session (new in 8)
+
+Ideas inspired by BlackBox; all code is written from scratch.
+
+- **Undone mod changes in the current cell**: every plugin that edits the cell you are in, and its references, is read from its file and compared field by field. REVERTED = the winning plugin puts back the original value after another mod changed it; OUTDATED = the winner carries an older mod's value over a newer mod's change. Each is rated major (marked `<--`) or minor. Occlusion, DynDOLOD and Synthesis output is skipped; a Bashed / Smashed / merged patch winner gets "rerun the tool".
+- **Last session**: how the previous session ended (with Quit, or without it: crash, freeze, killed), the errors the game kept running through grouped by DLL, and the newest crash log of the last 7 days. The Watcher 17's LastSession.txt is included when present.
+- Both are in the text report and the HTML report.
+
+## Worn gear vs drawn (new in 6, fixed in 7)
+
+For the player and followers: what the inventory says is worn per slot against every biped slot actually drawn (3rd and 1st person), with DRAWN BUT NOT WORN, WORN BUT NOT DRAWN, CHANGE NOT APPLIED YET and NO HANDS marks.
+
+## Snapshot Live (new in 5)
+
+SnapshotLive.exe shows live game data in a window for a second monitor (or an iPad, with bAllowNetwork=1 in SnapshotLive.ini), followers' AI package history (last 50 changes each), and Fix Animations. Snapshot.dll serves the data on 127.0.0.1 ([Live] in Snapshot.ini).
+
 ## Other games
 
 | Folder | Game | Built with |

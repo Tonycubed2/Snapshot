@@ -1,8 +1,12 @@
-NEW: F1 > Snapshot > Take Snapshot page: take a snapshot with one click (no need to hold L), see your snapshots newest first, and open any of them in your web browser or in its folder
-NEW: HTML report (Snapshot report.html) next to the text report, for easy reading in a web browser: a sidebar (Overview, Characters, Quests, Game data, Setup, Logs and files), one search box over everything, a collapsible card per NPC and quest, stats as tables, and an Overview that lists the warnings found (floating NPCs, ghost flag on you or a follower)
-NEW: "Take snapshot and open it in my web browser" button, and a setting to open the HTML report automatically after every snapshot (off by default, because the browser opens on top of the game)
-NEW: View in browser also works for older snapshots: it makes their HTML report when you click it
-NEW: F1 > Snapshot > Settings page: every Snapshot.ini setting with a key list, sliders and checkboxes, saved to Snapshot.ini at once (hotkey, hold time, saves to copy, outdoor radius, HTML report, Progress Journal, CombatWatch), plus Reset all to defaults
-CHANGED: CombatWatch turns on and off from the Settings page at once, no restart needed
-CHANGED: every snapshot now also holds Snapshot's own logs (GhostWatch.log, CombatWatch.log, ProgressJournal.txt) in Logs\Snapshot
-CHANGED: the Progress Journal page shows a short note when the journal is turned off, instead of nothing
+Version 8 (also includes versions 5, 6 and 7, which were not uploaded here before). Several ideas in version 8 were inspired by BlackBox; all code is written from scratch, nothing was copied.
+NEW (8): Undone mod changes. For the cell you are in, every plugin that edits the cell and its objects is read from its file and compared field by field: doors and where they lead, position, base object, enable parent, disabled and deleted flags, lighting, lighting template, water, music, acoustics, location, encounter zone, owner and more.
+NEW (8): REVERTED = the winning plugin puts back the original (usually vanilla) value after another mod changed it. OUTDATED = the winner carries an older mod's value over a newer mod's change. Each one is rated major or minor (major lines are marked with <--) and says which plugins are involved.
+NEW (8): Changes made by tools (Occlusion, DynDOLOD, Synthesis) are skipped. When the winner is a Bashed, Smashed or merged patch, the report tells you to rebuild it.
+NEW (8): Last session. How the previous game session ended (cleanly with Quit, or without Quit: crashed, froze and was closed, or ended from outside), and the errors the game kept running through, grouped by mod (DLL). The newest crash log of the last 7 days is named. When The Watcher 17 is installed, its LastSession.txt is included too.
+NEW (8): Both new sections are in the text report and in the HTML report (Setup group).
+NEW (7): Fix: "CHANGE NOT APPLIED YET" was shown on every drawn slot in version 6. Now it is shown only when a change is really waiting to be drawn.
+NEW (6): Worn gear vs what is drawn, for the player and followers: the skin and its body and hands, what the inventory says is worn per slot, every slot actually drawn (3rd and 1st person: item, armor addon, model, attached or hidden), and every shape in the 3D. Marks DRAWN BUT NOT WORN, WORN BUT NOT DRAWN, CHANGE NOT APPLIED YET and NO HANDS. Made for armor staying on after unequipping it, and missing hands.
+NEW (5): Snapshot Live (SnapshotLive.exe): a window for your second monitor (or an iPad on your network) with live game data. Start it from F1 > Snapshot > Take Snapshot or by itself; it waits for Skyrim and connects by itself.
+NEW (5): Followers' AI package history: the last 50 package changes of each follower, with date and time, in Snapshot Live and in the report.
+NEW (5): Fix Animations (F1 > Snapshot > Fix Animations, or in Snapshot Live): unsticks a glitched animation on the player or a follower without restarting the game.
+NEW (5): Snapshot.ini has a new [Live] section (bEnabled, iPort). SnapshotLive.ini sets the app's port and whether other devices may connect.

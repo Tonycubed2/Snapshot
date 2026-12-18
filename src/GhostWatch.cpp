@@ -9,6 +9,7 @@
 // (same folder as the Snapshot report and the Progress Journal)
 
 #include "GhostWatch.h"
+#include "Live.h"
 
 #include <Windows.h>
 #include <atomic>
@@ -119,6 +120,7 @@ namespace GhostWatch
 				g_log.flush();
 			}
 			logger::info("GhostWatch: {}", line);
+			Live::Event("ghost", "GHOST ON " + ActorIdent(a));
 		}
 
 		// ---------------------------------------------------------------- main-thread poll callback

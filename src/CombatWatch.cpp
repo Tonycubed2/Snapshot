@@ -1,6 +1,7 @@
 // CombatWatch (Snapshot) - see CombatWatch.h.
 
 #include "CombatWatch.h"
+#include "Live.h"
 
 #include <Windows.h>
 #include <atomic>
@@ -73,6 +74,7 @@ namespace CombatWatch
 
 		void WriteLine(const std::string& a_line)
 		{
+			Live::Event("combat", a_line);
 			std::scoped_lock l{ g_lock };
 			if (g_log.is_open()) {
 				g_log << a_line << '\n';  // flushed by the poll thread about twice a second, not on the game thread
