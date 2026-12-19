@@ -10,6 +10,7 @@
 
 #include "GhostWatch.h"
 #include "Live.h"
+#include "LogCap.h"
 
 #include <Windows.h>
 #include <atomic>
@@ -31,6 +32,7 @@ namespace GhostWatch
 
 		std::mutex    g_logLock;
 		std::ofstream g_log;
+		LogCap::Log   g_cap;  // (9) GhostWatch.log kept under LogCap::kMax (under g_logLock)
 
 		// ghost state seen on the last poll, keyed by ref formID
 		std::mutex                    g_stateLock;
@@ -118,6 +120,7 @@ namespace GhostWatch
 			{
 				g_log << line << "\n\n";
 				g_log.flush();
+				g_cap.Wrote(g_log, line.size() + 2);
 			}
 			logger::info("GhostWatch: {}", line);
 			Live::Event("ghost", "GHOST ON " + ActorIdent(a));
@@ -219,6 +222,11 @@ namespace GhostWatch
 			g_log.open(path, std::ios::out | std::ios::app | std::ios::binary);
 			if (g_log.is_open())
 			{
+				g_cap.path = path;
+				g_cap.Opened();
+				if (g_cap.size > LogCap::kMax) {
+					g_cap.Trim(g_log);
+				}
 				SYSTEMTIME t{};
 				GetLocalTime(&t);
 				g_log << std::format("\n=== GhostWatch session started {:04}-{:02}-{:02} {:02}:{:02}:{:02} ===\n",

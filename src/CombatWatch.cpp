@@ -2,6 +2,7 @@
 
 #include "CombatWatch.h"
 #include "Live.h"
+#include "LogCap.h"
 
 #include <Windows.h>
 #include <atomic>
@@ -25,6 +26,7 @@ namespace CombatWatch
 
 		std::mutex    g_lock;  // guards g_log and g_hits
 		std::ofstream g_log;
+		LogCap::Log   g_cap;  // (9) CombatWatch.log kept under LogCap::kMax (under g_lock)
 
 		std::map<RE::FormID, int> g_hits;  // hits landed per tracked actor since its last COMBAT START (under g_lock)
 
@@ -299,6 +301,14 @@ namespace CombatWatch
 					std::scoped_lock l{ g_lock };
 					if (g_log.is_open()) {
 						g_log.flush();
+						// (9) every 10 s: past the cap, the oldest lines go (on this thread, not the game's)
+						static int tick = 0;
+						if (++tick % 20 == 0) {
+							g_cap.Opened();
+							if (g_cap.size > LogCap::kMax) {
+								g_cap.Trim(g_log);
+							}
+						}
 					}
 				}
 				if (g_active) {
@@ -318,12 +328,14 @@ namespace CombatWatch
 			std::error_code ec;
 			fs::create_directories(*dir / "Snapshot", ec);
 			const auto path = *dir / "Snapshot" / "CombatWatch.log";
-			if (fs::exists(path, ec) && fs::file_size(path, ec) > 64ull * 1024 * 1024) {
-				fs::rename(path, *dir / "Snapshot" / "CombatWatch.old.log", ec);
-			}
 			std::scoped_lock l{ g_lock };
 			g_log.open(path, std::ios::out | std::ios::app | std::ios::binary);
 			if (g_log.is_open()) {
+				g_cap.path = path;
+				g_cap.Opened();
+				if (g_cap.size > LogCap::kMax) {
+					g_cap.Trim(g_log);
+				}
 				g_log << std::format("\n=== CombatWatch session started {} ===\n", Clock());
 				g_log.flush();
 				logger::info("CombatWatch: logging to {}", path.string());

@@ -27,6 +27,8 @@
 //        from its file and compared field by field; REVERTED / OUTDATED changes, rated major or minor, with what to do.
 //        Last session (SessionLog.cpp): how the previous game session ended and the errors it kept running through,
 //        grouped by mod (The Watcher's LastSession.txt is included when present). Ideas inspired by BlackBox.
+// 9:    CombatWatch.log and GhostWatch.log are kept under 8 MB (LogCap.h): past it the oldest lines are dropped and the
+//        newest 4 MB kept, with a note at the top (they grew without end: 26 MB and 11 MB seen).
 #include "Journal.h"
 #include "Undone.h"
 #include "SessionLog.h"
@@ -45,7 +47,7 @@
 #include <set>
 
 SKSEPluginInfo(
-	.Version = REL::Version{ 8, 0, 0, 0 },
+	.Version = REL::Version{ 9, 0, 0, 0 },
 	.Name = "Snapshot"sv,
 	.Author = "tonycubed2"sv,
 	.StructCompatibility = SKSE::StructCompatibility::Independent,
@@ -749,7 +751,7 @@ namespace
 
 		SYSTEMTIME t{};
 		GetLocalTime(&t);
-		o.L("Snapshot 8 troubleshooting report");
+		o.L("Snapshot 9 troubleshooting report");
 		o.L(std::format("Taken {:04}-{:02}-{:02} {:02}:{:02}:{:02}   game runtime {}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, REL::Module::get().version().string()));
 		if (const auto cal = RE::Calendar::GetSingleton()) {
 			char buf[256]{};
@@ -1513,7 +1515,7 @@ BOOL APIENTRY DllMain(HMODULE, DWORD a_reason, LPVOID a_reserved)
 SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
 	SKSE::Init(a_skse);
-	logger::info("Snapshot 8 loading; game runtime {}", REL::Module::get().version().string());
+	logger::info("Snapshot 9 loading; game runtime {}", REL::Module::get().version().string());
 	LoadSettings();
 	SessionLog::Start();
 	Live::SetCallbacks([](bool a_open) { RequestSnapshot(a_open); }, []() { OpenNewestSnapshot(); });

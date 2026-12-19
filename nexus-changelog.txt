@@ -1,3 +1,6 @@
+Version 9
+NEW (9): CombatWatch.log and GhostWatch.log no longer grow without end. Past 8 MB the oldest lines are dropped and the newest 4 MB kept, with a note at the top of the log. (Logs of 26 MB and 11 MB were seen.)
+
 Version 8 (also includes versions 5, 6 and 7, which were not uploaded here before). Several ideas in version 8 were inspired by BlackBox; all code is written from scratch, nothing was copied.
 NEW (8): Undone mod changes. For the cell you are in, every plugin that edits the cell and its objects is read from its file and compared field by field: doors and where they lead, position, base object, enable parent, disabled and deleted flags, lighting, lighting template, water, music, acoustics, location, encounter zone, owner and more.
 NEW (8): REVERTED = the winning plugin puts back the original (usually vanilla) value after another mod changed it. OUTDATED = the winner carries an older mod's value over a newer mod's change. Each one is rated major or minor (major lines are marked with <--) and says which plugins are involved.
