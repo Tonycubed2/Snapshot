@@ -145,7 +145,9 @@ namespace GhostWatch
 			{
 				if (!form || !form->Is(RE::FormType::ActorCharacter) || form->IsDeleted()) continue;
 				const auto a = form->As<RE::Actor>();
-				if (!a || a->IsDisabled()) continue;
+				// (10) an actor whose base object isn't set yet (seen at the main menu with SimpleStart's Realm of Lorkhan
+				// actor) crashed in IsGhost, which reads the base object without a check
+				if (!a || !a->GetBaseObject() || a->IsDisabled()) continue;
 
 				const bool ghost = a->IsGhost();
 				const RE::FormID fid = a->GetFormID();

@@ -1,3 +1,6 @@
+Version 10
+FIX (10): Crash about 2 seconds into the main menu, reported on 1.6.1170. GhostWatch checked an actor whose base object was not set yet (an actor of SimpleStart.esp in the Realm of Lorkhan cell), and the game crashed reading it. Actors without a base object are now skipped.
+
 Version 9
 NEW (9): CombatWatch.log and GhostWatch.log no longer grow without end. Past 8 MB the oldest lines are dropped and the newest 4 MB kept, with a note at the top of the log. (Logs of 26 MB and 11 MB were seen.)
 

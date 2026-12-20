@@ -744,7 +744,7 @@ namespace Journal
 			if (g_doFollowers) {
 				for (auto& [who, pos] : p.followerPos) {
 					const auto form = Resolve(who);
-					if (const auto actor = form ? form->As<RE::Actor>() : nullptr; actor && !actor->IsDead(false)) {
+					if (const auto actor = form ? form->As<RE::Actor>() : nullptr; actor && actor->GetBaseObject() && !actor->IsDead(false)) {
 						MoveActor(actor, pos);
 						++moved;
 					}
