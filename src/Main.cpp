@@ -27,12 +27,17 @@
 //        from its file and compared field by field; REVERTED / OUTDATED changes, rated major or minor, with what to do.
 //        Last session (SessionLog.cpp): how the previous game session ended and the errors it kept running through,
 //        grouped by mod (The Watcher's LastSession.txt is included when present). Ideas inspired by BlackBox.
+// 12:   The crosshair target also shows its lock (locked or not, level, key), owner and open state: a door locked by a
+//        script at run time (not by any plugin) shows here with the lock the save holds.
+// 11:   New section WHAT IS DRAWN AROUND THE PLAYER: loaded objects near the player with model, plugins, every 3D piece
+//        with its texture and bounds, collision; pieces reaching the player's spot, objects drawn twice, the crosshair target.
 // 10:   Fix: crash at the main menu (reported on Nexus): GhostWatch called IsGhost on an actor whose base object
 //        was not set yet (SimpleStart's Realm of Lorkhan actor); actors without a base object are now skipped.
 // 9:    CombatWatch.log and GhostWatch.log are kept under 8 MB (LogCap.h): past it the oldest lines are dropped and the
 //        newest 4 MB kept, with a note at the top (they grew without end: 26 MB and 11 MB seen).
 #include "Journal.h"
 #include "Undone.h"
+#include "Scene.h"
 #include "SessionLog.h"
 #include "GhostWatch.h"
 #include "CombatWatch.h"
@@ -49,7 +54,7 @@
 #include <set>
 
 SKSEPluginInfo(
-	.Version = REL::Version{ 10, 0, 0, 0 },
+	.Version = REL::Version{ 12, 0, 0, 0 },
 	.Name = "Snapshot"sv,
 	.Author = "tonycubed2"sv,
 	.StructCompatibility = SKSE::StructCompatibility::Independent,
@@ -753,7 +758,7 @@ namespace
 
 		SYSTEMTIME t{};
 		GetLocalTime(&t);
-		o.L("Snapshot 10 troubleshooting report");
+		o.L("Snapshot 12 troubleshooting report");
 		o.L(std::format("Taken {:04}-{:02}-{:02} {:02}:{:02}:{:02}   game runtime {}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, REL::Module::get().version().string()));
 		if (const auto cal = RE::Calendar::GetSingleton()) {
 			char buf[256]{};
@@ -901,6 +906,16 @@ namespace
 		try {
 			for (const auto& l : Undone::Check(player->GetParentCell())) {
 				o.L(l.text);
+			}
+		} catch (const std::exception& e) {
+			o.L(std::string("  the check failed: ") + e.what());
+		}
+
+		// ---- (11) what is drawn around the player
+		o.H("WHAT IS DRAWN AROUND THE PLAYER (objects, their 3D pieces and textures, collision)");
+		try {
+			for (const auto& l : Scene::Check(player)) {
+				o.L(l);
 			}
 		} catch (const std::exception& e) {
 			o.L(std::string("  the check failed: ") + e.what());
@@ -1517,7 +1532,7 @@ BOOL APIENTRY DllMain(HMODULE, DWORD a_reason, LPVOID a_reserved)
 SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
 	SKSE::Init(a_skse);
-	logger::info("Snapshot 10 loading; game runtime {}", REL::Module::get().version().string());
+	logger::info("Snapshot 12 loading; game runtime {}", REL::Module::get().version().string());
 	LoadSettings();
 	SessionLog::Start();
 	Live::SetCallbacks([](bool a_open) { RequestSnapshot(a_open); }, []() { OpenNewestSnapshot(); });

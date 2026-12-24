@@ -1,3 +1,7 @@
+Version 12 (also includes version 11, which was not uploaded before)
+NEW (12): The crosshair target also shows its lock (locked or not, level, key), its owner and whether a door is open or closed. A door locked by a script while you play (not by any plugin) now shows up in the report with the lock your save holds.
+NEW (11): New section WHAT IS DRAWN AROUND THE PLAYER: the objects loaded near the player with their model, the plugins that edit them, every 3D piece with its texture and size, and collision. Pieces that reach the player's own spot are marked, so a mesh floating where nothing should be can be named. Objects drawn twice in the same place are marked too. The crosshair target is named.
+
 Version 10
 FIX (10): Crash about 2 seconds into the main menu, reported on 1.6.1170. GhostWatch checked an actor whose base object was not set yet (an actor of SimpleStart.esp in the Realm of Lorkhan cell), and the game crashed reading it. Actors without a base object are now skipped.
 
