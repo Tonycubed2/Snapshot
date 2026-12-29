@@ -1,3 +1,8 @@
+Version 17
+NEW (17): Every actor in the report (you, your followers and nearby NPCs) has a "ragdoll" line: how many of the body's physics parts are in the physics world, how they move, how far the farthest one is from its place, and how far the drawn body is from where the actor really stands. It is flagged when the ragdoll of a standing actor moves by itself.
+NEW (17): GhostWatch.log records BODY OFF when an actor's drawn body leaves its real place while standing, and BODY BACK with the time it took. Made for followers drawn high in the air, dragged along the ground or stretched.
+KNOWN (17): with Skyrim Delirium, BODY OFF can also appear when a nearby fight only switches an NPC's ragdoll on. Look at the drawn body distance in the same entry: a few units is not a real problem.
+
 Version 16 (also includes versions 13, 14 and 15, which were not uploaded before)
 NEW (13): PLAYER section: the controls (which ones a script switched off, the input context stack), input (blocked, auto-move, what the move keys give, each input handler on or off), AI driving the player, open menus and the camera state.
 NEW (14): Sleep and wait timing. While the Sleep/Wait menu is open, SKSE\Snapshot\SleepTiming.log records every second: frame time, time multiplier, iFPSClamp, iSecondsToSleepPerUpdate, the game clock and the sleep steps, plus a check for other mods hooking the game code that runs sleep (it names the DLL). Made for "sleep goes by almost instantly".
@@ -13,16 +18,3 @@ FIX (10): Crash about 2 seconds into the main menu, reported on 1.6.1170. GhostW
 
 Version 9
 NEW (9): CombatWatch.log and GhostWatch.log no longer grow without end. Past 8 MB the oldest lines are dropped and the newest 4 MB kept, with a note at the top of the log. (Logs of 26 MB and 11 MB were seen.)
-
-Version 8 (also includes versions 5, 6 and 7, which were not uploaded here before). Several ideas in version 8 were inspired by BlackBox; all code is written from scratch, nothing was copied.
-NEW (8): Undone mod changes. For the cell you are in, every plugin that edits the cell and its objects is read from its file and compared field by field: doors and where they lead, position, base object, enable parent, disabled and deleted flags, lighting, lighting template, water, music, acoustics, location, encounter zone, owner and more.
-NEW (8): REVERTED = the winning plugin puts back the original (usually vanilla) value after another mod changed it. OUTDATED = the winner carries an older mod's value over a newer mod's change. Each one is rated major or minor (major lines are marked with <--) and says which plugins are involved.
-NEW (8): Changes made by tools (Occlusion, DynDOLOD, Synthesis) are skipped. When the winner is a Bashed, Smashed or merged patch, the report tells you to rebuild it.
-NEW (8): Last session. How the previous game session ended (cleanly with Quit, or without Quit: crashed, froze and was closed, or ended from outside), and the errors the game kept running through, grouped by mod (DLL). The newest crash log of the last 7 days is named. When The Watcher 17 is installed, its LastSession.txt is included too.
-NEW (8): Both new sections are in the text report and in the HTML report (Setup group).
-NEW (7): Fix: "CHANGE NOT APPLIED YET" was shown on every drawn slot in version 6. Now it is shown only when a change is really waiting to be drawn.
-NEW (6): Worn gear vs what is drawn, for the player and followers: the skin and its body and hands, what the inventory says is worn per slot, every slot actually drawn (3rd and 1st person: item, armor addon, model, attached or hidden), and every shape in the 3D. Marks DRAWN BUT NOT WORN, WORN BUT NOT DRAWN, CHANGE NOT APPLIED YET and NO HANDS. Made for armor staying on after unequipping it, and missing hands.
-NEW (5): Snapshot Live (SnapshotLive.exe): a window for your second monitor (or an iPad on your network) with live game data. Start it from F1 > Snapshot > Take Snapshot or by itself; it waits for Skyrim and connects by itself.
-NEW (5): Followers' AI package history: the last 50 package changes of each follower, with date and time, in Snapshot Live and in the report.
-NEW (5): Fix Animations (F1 > Snapshot > Fix Animations, or in Snapshot Live): unsticks a glitched animation on the player or a follower without restarting the game.
-NEW (5): Snapshot.ini has a new [Live] section (bEnabled, iPort). SnapshotLive.ini sets the app's port and whether other devices may connect.

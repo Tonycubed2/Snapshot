@@ -33,6 +33,11 @@
 //        with its texture and bounds, collision; pieces reaching the player's spot, objects drawn twice, the crosshair target.
 // 10:   Fix: crash at the main menu (reported on Nexus): GhostWatch called IsGhost on an actor whose base object
 //        was not set yet (SimpleStart's Realm of Lorkhan actor); actors without a base object are now skipped.
+// 17:   Every actor block (player, followers, nearby NPCs) gets a "ragdoll" line: her skeleton's Havok bodies, how many
+//        are in the physics world, motion types, layers, the farthest body and the drawn COM distance, flagged when a
+//        standing actor's ragdoll bodies move by themselves. GhostWatch.log also logs BODY OFF / BODY BACK for loaded
+//        actors whose drawn body leaves their real place (Bodies.h). Built for Herika drawn 145 m up, Inigo 5 m up and
+//        Willow dragged along the ground after DeliriumGate 16 ended stuck get-ups (2026-12-29).
 // 16:   Fix: crash to desktop at the end of a bed sleep (EXCEPTION_SINGLE_STEP in VCRUNTIME140 memcpy). Snapshot 15's
 //        CPU data breakpoints on the Sleep/Wait Menu flags could stay set on the main thread after the menu closed;
 //        Scaleform then reused the freed menu memory and its memcpy hit the breakpoint. The breakpoints are removed
@@ -52,6 +57,7 @@
 #include "SessionLog.h"
 #include "SleepTiming.h"
 #include "GhostWatch.h"
+#include "Bodies.h"
 #include "CombatWatch.h"
 #include "Html.h"
 #include "Live.h"
@@ -66,7 +72,7 @@
 #include <set>
 
 SKSEPluginInfo(
-	.Version = REL::Version{ 15, 0, 0, 0 },
+	.Version = REL::Version{ 17, 0, 0, 0 },
 	.Name = "Snapshot"sv,
 	.Author = "tonycubed2"sv,
 	.StructCompatibility = SKSE::StructCompatibility::Independent,
@@ -492,6 +498,8 @@ namespace
 			phys += " | controller (none)";
 		}
 		o.L("  physics    " + phys);
+		// 17: her skeleton's Havok bodies (loose ragdoll bodies drag her drawn body away from her real place)
+		o.L("  ragdoll    " + Bodies::Line(Bodies::Read(a)));
 		std::string vars;
 		for (const char* v : { "bInJumpState", "bAnimationDriven", "bIsSynced", "bHumanoidFootIKEnable", "bHeadTrackSpine", "IsBlocking", "bIsRiding", "bAllowRotation" }) {
 			bool b = false;
@@ -831,7 +839,7 @@ namespace
 
 		SYSTEMTIME t{};
 		GetLocalTime(&t);
-		o.L("Snapshot 16 troubleshooting report");
+		o.L("Snapshot 17 troubleshooting report");
 		o.L(std::format("Taken {:04}-{:02}-{:02} {:02}:{:02}:{:02}   game runtime {}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, REL::Module::get().version().string()));
 		if (const auto cal = RE::Calendar::GetSingleton()) {
 			char buf[256]{};
@@ -1606,7 +1614,7 @@ BOOL APIENTRY DllMain(HMODULE, DWORD a_reason, LPVOID a_reserved)
 SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
 	SKSE::Init(a_skse);
-	logger::info("Snapshot 16 loading; game runtime {}", REL::Module::get().version().string());
+	logger::info("Snapshot 17 loading; game runtime {}", REL::Module::get().version().string());
 	LoadSettings();
 	SessionLog::Start();
 	Live::SetCallbacks([](bool a_open) { RequestSnapshot(a_open); }, []() { OpenNewestSnapshot(); });

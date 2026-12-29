@@ -9,6 +9,7 @@
 // (same folder as the Snapshot report and the Progress Journal)
 
 #include "GhostWatch.h"
+#include "Bodies.h"
 #include "Live.h"
 #include "LogCap.h"
 
@@ -17,6 +18,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <set>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -126,6 +128,72 @@ namespace GhostWatch
 			Live::Event("ghost", "GHOST ON " + ActorIdent(a));
 		}
 
+		// ---------------------------------------------------------------- (17) BodyWatch
+		// Every poll: each loaded actor in high process whose drawn body leaves her real place while she stands
+		// (her skeleton's ragdoll bodies moving by themselves, or her drawn COM more than 200 units from where it
+		// belongs) gets a BODY OFF entry, and a BODY BACK entry when it is over. Riders and sitting actors are left out.
+		std::map<RE::FormID, std::chrono::steady_clock::time_point> g_bodyOff;  // main thread only
+
+		void WriteBody(RE::Actor* a, bool a_off, const Bodies::Summary& a_s, double a_secs)
+		{
+			std::string state;
+			if (const auto st = a->AsActorState()) {
+				state = std::format("knock state {} | sit/sleep state {} | ", static_cast<int>(st->GetKnockState()), static_cast<int>(st->GetSitSleepState()));
+			}
+			state += std::format("ragdoll {} | in combat {} | AI {}", a->IsInRagdollState(), a->IsInCombat(), a->IsAIEnabled());
+			if (const auto pkg = a->GetCurrentPackage()) {
+				state += std::format(" | package {:08X} <{}>", pkg->GetFormID(), PluginOf(pkg));
+			}
+			const auto  pos = a->GetPosition();
+			std::string line = a_off ?
+				std::format("[{}]  BODY OFF  {}\n   at {:.0f} {:.0f} {:.0f} | {}\n   ragdoll bodies: {}", Clock(), ActorIdent(a), pos.x, pos.y, pos.z, state, Bodies::Line(a_s)) :
+				std::format("[{}]  BODY BACK  {}  (after {:.1f} s)\n   {}\n   ragdoll bodies: {}", Clock(), ActorIdent(a), a_secs, state, Bodies::Line(a_s));
+			std::scoped_lock l{ g_logLock };
+			if (g_log.is_open()) {
+				g_log << line << "\n\n";
+				g_log.flush();
+				g_cap.Wrote(g_log, line.size() + 2);
+			}
+			logger::info("BodyWatch: {}", line);
+			Live::Event("body", std::string(a_off ? "BODY OFF " : "BODY BACK ") + ActorIdent(a));
+		}
+
+		void PollBodies()
+		{
+			auto* lists = RE::ProcessLists::GetSingleton();
+			if (!lists) return;
+			const auto now = std::chrono::steady_clock::now();
+			std::set<RE::FormID> seen;
+			std::vector<RE::NiPointer<RE::Actor>> actors;
+			for (auto& h : lists->highActorHandles) {
+				if (auto ap = h.get()) actors.push_back(ap);
+			}
+			if (auto* player = RE::PlayerCharacter::GetSingleton()) {
+				actors.emplace_back(player);
+			}
+			for (auto& ap : actors) {
+				auto* a = ap.get();
+				if (!a || !a->GetBaseObject() || a->IsDisabled() || !a->Get3D(false)) continue;
+				if (a->IsOnMount()) continue;
+				if (const auto st = a->AsActorState(); st && st->GetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal) continue;
+				const auto s = Bodies::Read(a);
+				const bool off = s.standing && (s.loose || s.comDistance > 200.0f);
+				const auto id = a->GetFormID();
+				seen.insert(id);
+				auto it = g_bodyOff.find(id);
+				if (off && it == g_bodyOff.end()) {
+					g_bodyOff[id] = now;
+					WriteBody(a, true, s, 0.0);
+				} else if (!off && it != g_bodyOff.end() && s.standing) {
+					WriteBody(a, false, s, std::chrono::duration<double>(now - it->second).count());
+					g_bodyOff.erase(it);
+				}
+			}
+			for (auto it = g_bodyOff.begin(); it != g_bodyOff.end();) {
+				it = seen.contains(it->first) ? std::next(it) : g_bodyOff.erase(it);
+			}
+		}
+
 		// ---------------------------------------------------------------- main-thread poll callback
 		// SKSE::TaskInterface runs this on the game's main thread, so CommonLib calls are safe.
 
@@ -177,6 +245,8 @@ namespace GhostWatch
 			{
 				WriteEntry(c.actor, c.clock);
 			}
+
+			PollBodies();  // (17)
 
 			// Purge entries for actors that are no longer in the form map (deleted/unloaded)
 			// — do it lazily once every 60 polls to avoid holding the state lock too long.
@@ -260,6 +330,7 @@ namespace GhostWatch
 		// Clear cached states so actors that are reloaded don't trigger a spurious flip.
 		std::scoped_lock l{ g_stateLock };
 		g_lastGhost.clear();
+		g_bodyOff.clear();  // (17)
 	}
 
 	void Resume()

@@ -625,7 +625,7 @@ namespace SleepTiming
 			g_log.open(g_cap.path, std::ios::out | std::ios::app | std::ios::binary);
 			g_cap.Opened();
 			if (g_log.is_open()) {
-				const auto t = std::format("[{}] --- Snapshot 16 SleepTiming ready (game {}{}) --- {}\n", Clock(), REL::Module::get().version().string(),
+				const auto t = std::format("[{}] --- Snapshot 17 SleepTiming ready (game {}{}) --- {}\n", Clock(), REL::Module::get().version().string(),
 					g_exact ? "" : g_ae ? ": player sleep fields need 1.6.1170, shown as n/a" : ": SE - only frame time and clock are read", trace);
 				g_log << t;
 				g_log.flush();
