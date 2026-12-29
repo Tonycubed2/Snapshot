@@ -27,18 +27,30 @@
 //        from its file and compared field by field; REVERTED / OUTDATED changes, rated major or minor, with what to do.
 //        Last session (SessionLog.cpp): how the previous game session ended and the errors it kept running through,
 //        grouped by mod (The Watcher's LastSession.txt is included when present). Ideas inspired by BlackBox.
-// 12:   The crosshair target also shows its lock (locked or not, level, key), owner and open state: a door locked by a
-//        script at run time (not by any plugin) shows here with the lock the save holds.
+// 13:   PLAYER section: controls (which ones a script switched off, input context stack), input (blocked, auto-move,
+//        what the move keys give, each input handler on/off), AI driving the player, open menus, camera state.
 // 11:   New section WHAT IS DRAWN AROUND THE PLAYER: loaded objects near the player with model, plugins, every 3D piece
 //        with its texture and bounds, collision; pieces reaching the player's spot, objects drawn twice, the crosshair target.
 // 10:   Fix: crash at the main menu (reported on Nexus): GhostWatch called IsGhost on an actor whose base object
 //        was not set yet (SimpleStart's Realm of Lorkhan actor); actors without a base object are now skipped.
+// 16:   Fix: crash to desktop at the end of a bed sleep (EXCEPTION_SINGLE_STEP in VCRUNTIME140 memcpy). Snapshot 15's
+//        CPU data breakpoints on the Sleep/Wait Menu flags could stay set on the main thread after the menu closed;
+//        Scaleform then reused the freed menu memory and its memcpy hit the breakpoint. The breakpoints are removed
+//        (no debug registers, no single-step handler); all other SleepTiming logging stays.
+// 15:   SleepTiming TRACE: every sleep step with who called it (menu loop / PlayerCharacter::Update / free camera /
+//        prison), the menu's getSliderValue result, per-frame pause state, and CPU data breakpoints naming the code
+//        that writes the UI pause count or the Sleep/Wait Menu flags while the menu is open. Built to find why bed
+//        sleep ran per frame (game unpaused under the menu) while Wait ran at the vanilla 1 game hour per second.
+// 14:   SleepTiming (SleepTiming.cpp): while the Sleep/Wait Menu is open, SKSE\Snapshot\SleepTiming.log gets the frame time,
+//        time multiplier, iFPSClamp, iSecondsToSleepPerUpdate, game clock and sleep steps every second, plus a check for
+//        DLL hooks on the engine functions that run sleep. Built because sleep went by almost instantly.
 // 9:    CombatWatch.log and GhostWatch.log are kept under 8 MB (LogCap.h): past it the oldest lines are dropped and the
 //        newest 4 MB kept, with a note at the top (they grew without end: 26 MB and 11 MB seen).
 #include "Journal.h"
 #include "Undone.h"
 #include "Scene.h"
 #include "SessionLog.h"
+#include "SleepTiming.h"
 #include "GhostWatch.h"
 #include "CombatWatch.h"
 #include "Html.h"
@@ -54,7 +66,7 @@
 #include <set>
 
 SKSEPluginInfo(
-	.Version = REL::Version{ 12, 0, 0, 0 },
+	.Version = REL::Version{ 15, 0, 0, 0 },
 	.Name = "Snapshot"sv,
 	.Author = "tonycubed2"sv,
 	.StructCompatibility = SKSE::StructCompatibility::Independent,
@@ -660,6 +672,64 @@ namespace
 		}
 	}
 
+	// (13) why the player may not move or turn as asked: controls a script switched off, input blocked, AI driving
+	// the player, open menus, the camera, what the movement keys are giving
+	void PlayerControlDetail(Out& o, RE::Actor* a)
+	{
+		auto* pc = a->As<RE::PlayerCharacter>();
+		if (auto* cm = RE::ControlMap::GetSingleton()) {
+			using F = RE::UserEvents::USER_EVENT_FLAG;
+			const std::pair<F, const char*> names[] = { { F::kMovement, "movement" }, { F::kLooking, "looking" }, { F::kActivate, "activate" },
+				{ F::kMenu, "menu" }, { F::kConsole, "console" }, { F::kPOVSwitch, "camera switch" }, { F::kFighting, "fighting" },
+				{ F::kSneaking, "sneaking" }, { F::kMainFour, "main menus" }, { F::kWheelZoom, "wheel zoom" }, { F::kJumping, "jumping" },
+				{ F::kVATS, "VATS" } };
+			const auto& rt = cm->GetRuntimeData();
+			std::string off;
+			for (auto& [f, n] : names) {
+				if (!rt.enabledControls.all(f)) {
+					off += (off.empty() ? "" : ", ") + std::string(n);
+				}
+			}
+			std::string ctx;
+			for (auto c : rt.contextPriorityStack) {
+				ctx += (ctx.empty() ? "" : " > ") + std::to_string(static_cast<int>(c));
+			}
+			o.L(std::format("  controls   switched OFF: {}   (flags 0x{:X})   input context stack (bottom > top, 0 = gameplay): {}",
+				off.empty() ? std::string("none") : off, static_cast<std::uint32_t>(rt.enabledControls.underlying()), ctx.empty() ? std::string("(empty)") : ctx));
+		}
+		if (auto* ctl = RE::PlayerControls::GetSingleton()) {
+			const auto& d = ctl->data;
+			auto hs = [](RE::PlayerInputHandler* h) { return h ? (h->IsInputEventHandlingEnabled() ? "on" : "OFF") : "none"; };
+			o.L(std::format("  input      blockPlayerInput {} | auto-move {} | running {} | move keys ({:.2f}, {:.2f}) prev ({:.2f}, {:.2f}) | look ({:.2f}, {:.2f}) | "
+							"POV script mode {} | beast POV {} | remap mode {} | handlers: movement {} look {} sprint {} jump {} activate {} attack/block {} sneak {} auto-move {} toggle run {} camera {}",
+				ctl->blockPlayerInput, d.autoMove, d.running, d.moveInputVec.x, d.moveInputVec.y, d.prevMoveVec.x, d.prevMoveVec.y, d.lookInputVec.x, d.lookInputVec.y,
+				d.povScriptMode, d.povBeastMode, d.remapMode, hs(ctl->movementHandler), hs(ctl->lookHandler), hs(ctl->sprintHandler), hs(ctl->jumpHandler),
+				hs(ctl->activateHandler), hs(ctl->attackBlockHandler), hs(ctl->sneakHandler), hs(ctl->autoMoveHandler), hs(ctl->toggleRunHandler), hs(ctl->togglePOVHandler)));
+		}
+		if (pc) {
+			const auto& f = pc->GetPlayerRuntimeData().playerFlags;
+			const auto  pkg = pc->GetCurrentPackage();
+			o.L(std::format("  AI         driven by AI: to position {} | from position {} | package {} | movement controller {} | current package {}",
+				f.aiControlledToPos, f.aiControlledFromPos, f.aiControlledPackage, pc->GetActorRuntimeData().movementController ? "YES" : "no",
+				pkg ? Label(pkg) + "  type " + S(pkg->GetObjectTypeName()) : std::string("(none)")));
+		}
+		if (auto* ui = RE::UI::GetSingleton()) {
+			std::string open;
+			for (auto& [name, entry] : ui->menuMap) {
+				if (entry.menu && ui->IsMenuOpen(name)) {
+					open += (open.empty() ? "" : ", ") + std::string(name.c_str());
+				}
+			}
+			o.L(std::format("  menus      open: {} | game paused {}", open.empty() ? std::string("none") : open, ui->GameIsPaused()));
+		}
+		if (auto* cam = RE::PlayerCamera::GetSingleton(); cam && cam->currentState) {
+			static const char* kCam[] = { "first person", "auto vanity", "VATS", "free", "iron sights", "furniture", "transition", "tween menu",
+				"third person 1", "third person 2", "horse", "bleedout", "dragon" };
+			const auto id = static_cast<std::uint32_t>(cam->currentState->id);
+			o.L(std::format("  camera     {} ({})", id < std::size(kCam) ? kCam[id] : "?", id));
+		}
+	}
+
 	void ActorDetail(Out& o, RE::Actor* a, RE::Actor* a_player, bool a_isPlayer)
 	{
 		auto base = a->GetActorBase();
@@ -682,6 +752,9 @@ namespace
 			a->AsActorState() ? a->AsActorState()->IsWeaponDrawn() : false, a->IsGhost()));
 		if (const auto target = a->GetActorRuntimeData().currentCombatTarget.get()) {
 			o.L("  combat target " + RefLabel(target.get()));
+		}
+		if (a_isPlayer) {
+			PlayerControlDetail(o, a);
 		}
 		if (!a_isPlayer) {
 			const auto pkg = a->GetCurrentPackage();
@@ -758,7 +831,7 @@ namespace
 
 		SYSTEMTIME t{};
 		GetLocalTime(&t);
-		o.L("Snapshot 12 troubleshooting report");
+		o.L("Snapshot 16 troubleshooting report");
 		o.L(std::format("Taken {:04}-{:02}-{:02} {:02}:{:02}:{:02}   game runtime {}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, REL::Module::get().version().string()));
 		if (const auto cal = RE::Calendar::GetSingleton()) {
 			char buf[256]{};
@@ -1491,6 +1564,7 @@ namespace
 		case SKSE::MessagingInterface::kDataLoaded:
 			GhostWatch::Start();
 			CombatWatch::Start();
+			SleepTiming::Start();
 			AddMenuPages();
 			break;
 		case SKSE::MessagingInterface::kPreLoadGame:
@@ -1532,7 +1606,7 @@ BOOL APIENTRY DllMain(HMODULE, DWORD a_reason, LPVOID a_reserved)
 SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
 	SKSE::Init(a_skse);
-	logger::info("Snapshot 12 loading; game runtime {}", REL::Module::get().version().string());
+	logger::info("Snapshot 16 loading; game runtime {}", REL::Module::get().version().string());
 	LoadSettings();
 	SessionLog::Start();
 	Live::SetCallbacks([](bool a_open) { RequestSnapshot(a_open); }, []() { OpenNewestSnapshot(); });

@@ -1,3 +1,9 @@
+Version 16 (also includes versions 13, 14 and 15, which were not uploaded before)
+NEW (13): PLAYER section: the controls (which ones a script switched off, the input context stack), input (blocked, auto-move, what the move keys give, each input handler on or off), AI driving the player, open menus and the camera state.
+NEW (14): Sleep and wait timing. While the Sleep/Wait menu is open, SKSE\Snapshot\SleepTiming.log records every second: frame time, time multiplier, iFPSClamp, iSecondsToSleepPerUpdate, the game clock and the sleep steps, plus a check for other mods hooking the game code that runs sleep (it names the DLL). Made for "sleep goes by almost instantly".
+NEW (15): Every sleep step is logged with what caused it (the menu, the player update, the free camera, prison time) and the pause state, frame by frame. This found the instant-sleep cause in a real setup: a free camera turned on while lying in bed makes the game run a sleep step every frame.
+FIX (16): A crash to desktop at the end of a bed sleep caused by version 15's debug watch is gone: that watch was removed completely. All other sleep logging stays.
+
 Version 12 (also includes version 11, which was not uploaded before)
 NEW (12): The crosshair target also shows its lock (locked or not, level, key), its owner and whether a door is open or closed. A door locked by a script while you play (not by any plugin) now shows up in the report with the lock your save holds.
 NEW (11): New section WHAT IS DRAWN AROUND THE PLAYER: the objects loaded near the player with their model, the plugins that edit them, every 3D piece with its texture and size, and collision. Pieces that reach the player's own spot are marked, so a mesh floating where nothing should be can be named. Objects drawn twice in the same place are marked too. The crosshair target is named.
