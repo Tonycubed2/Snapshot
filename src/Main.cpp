@@ -59,6 +59,7 @@
 #include "Undone.h"
 #include "Scene.h"
 #include "Ground.h"
+#include "Pictures.h"
 #include "SessionLog.h"
 #include "SleepTiming.h"
 #include "GhostWatch.h"
@@ -123,6 +124,7 @@ namespace
 		logger::info("Settings: key {} hold {}s saves {} radius {} html {} open in browser {}", g_key, g_holdSecs, g_saves, g_radius, g_html, g_openBrowser);
 		Journal::LoadSettings(ini);
 		Live::LoadSettings(ini);
+		Pictures::LoadSettings(ini);
 	}
 
 	void ShowNotification(const char* a_text)
@@ -844,7 +846,7 @@ namespace
 
 		SYSTEMTIME t{};
 		GetLocalTime(&t);
-		o.L("Snapshot 18 troubleshooting report");
+		o.L("Snapshot 19 troubleshooting report");
 		o.L(std::format("Taken {:04}-{:02}-{:02} {:02}:{:02}:{:02}   game runtime {}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, REL::Module::get().version().string()));
 		if (const auto cal = RE::Calendar::GetSingleton()) {
 			char buf[256]{};
@@ -1190,10 +1192,33 @@ namespace
 		const fs::path savesDir = myGames / savePath;
 
 		logger::info("Snapshot: writing report to {}", outDir.string());
-		ShowNotification("Snapshot: collecting data...");
-		WriteReport(outDir / "Snapshot report.txt");  // main thread: reads live game data
+		bool menuOpen = SKSEMenuFramework::IsInstalled() && SKSEMenuFramework::IsAnyBlockingWindowOpened();
+		if (const auto ui = RE::UI::GetSingleton(); ui && ui->GameIsPaused()) {
+			menuOpen = true;
+		}
+		const bool pictures = Pictures::Picture() || Pictures::Test();
+		ShowNotification(Pictures::Test() && !menuOpen ? "Snapshot: collecting data. The game stands still for about half a minute..." : "Snapshot: collecting data...");
+		if (pictures) {
+			Pictures::Freeze(true);  // the pictures must show what the report describes; Pictures::Take lets the game run on
+		}
+		try {
+			WriteReport(outDir / "Snapshot report.txt");  // main thread: reads live game data
+		} catch (const std::exception& e) {
+			logger::error("the report stopped: {}", e.what());
+		}
+		const auto view = std::make_shared<Ground::View>(Ground::TakeView());
 		const bool open = a_openInBrowser || g_openBrowser;
 		std::thread([=]() {
+			if (pictures) {
+				try {
+					Pictures::Take(outDir, outDir / "Snapshot report.txt", std::move(*view), menuOpen);
+				} catch (const std::exception& e) {
+					logger::error("pictures: {}", e.what());
+					if (const auto tasks = SKSE::GetTaskInterface()) {
+						tasks->AddTask([]() { Pictures::Freeze(false); });
+					}
+				}
+			}
 			CopyFiles(myGames, *skseDir, outRoot, outDir, savesDir, open);
 			g_busy = false;
 		}).detach();
@@ -1456,6 +1481,22 @@ namespace
 		ImGuiMCP::EndDisabled();
 		Dim("The browser opens on top of the game. Off: open it any time from Take Snapshot > View in browser.");
 
+		ImGuiMCP::SeparatorText("Pictures");
+		bool picture = Pictures::Picture();
+		if (ImGuiMCP::Checkbox("Save a picture of the screen with every snapshot", &picture)) {
+			Pictures::SetPicture(picture);
+			WriteIni("Pictures", "bPicture", picture ? "1" : "0");
+		}
+		bool pictureTest = Pictures::Test();
+		if (ImGuiMCP::Checkbox("Picture test: when something LOOKS wrong, find which ENB effect draws it", &pictureTest)) {
+			WriteIni("Pictures", "bPictureTest", pictureTest ? "1" : "0");
+			if (const auto tasks = SKSE::GetTaskInterface()) {
+				tasks->AddTask([pictureTest]() { Pictures::SetTest(pictureTest); });
+			}
+		}
+		Dim("The game stands still for about half a minute while ENB's effects are switched off one by one, with a picture of each.");
+		Dim("Everything is switched back on afterwards and ENB's files are not touched. Take the snapshot with the key, not from this menu.");
+
 		ImGuiMCP::SeparatorText("Progress Journal (crash-safe record of your progress)");
 		if (ImGuiMCP::Checkbox("Record my progress", &g_journalWanted)) {
 			WriteIni("Journal", "bEnabled", g_journalWanted ? "1" : "0");
@@ -1584,6 +1625,9 @@ namespace
 		if (!a_msg) return;
 		switch (a_msg->type)
 		{
+		case SKSE::MessagingInterface::kPostLoad:
+			Pictures::OnPostLoad();
+			break;
 		case SKSE::MessagingInterface::kDataLoaded:
 			GhostWatch::Start();
 			CombatWatch::Start();
@@ -1629,7 +1673,7 @@ BOOL APIENTRY DllMain(HMODULE, DWORD a_reason, LPVOID a_reserved)
 SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
 	SKSE::Init(a_skse);
-	logger::info("Snapshot 18 loading; game runtime {}", REL::Module::get().version().string());
+	logger::info("Snapshot 19 loading; game runtime {}", REL::Module::get().version().string());
 	LoadSettings();
 	SessionLog::Start();
 	Live::SetCallbacks([](bool a_open) { RequestSnapshot(a_open); }, []() { OpenNewestSnapshot(); });

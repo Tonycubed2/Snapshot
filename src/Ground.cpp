@@ -1,5 +1,13 @@
 // Snapshot 18: GROUND AND OBJECTS NEAR YOU (see Ground.h).
 //
+// Snapshot 19, three things 18 got wrong:
+// - The game (0x1402a8b00, id 18750) builds LoadedLandData::geom[0..3] again for every quarter and hangs only geom[q] in
+//   the world, so three of the four stay behind as spare copies. The real pieces are the children of mesh[q].
+// - Distant land inside the loaded area is pushed down 230 units by the game's own shader (HighDetailRange), so its
+//   triangles in memory are not where it is drawn. The real ground has no readable triangles: its height comes from
+//   TES::GetLandHeight (LoadedLandData::heights).
+// - Texture sizes are asked from Direct3D (GetDesc); the size fields read by 18 are not filled in for loaded textures.
+//
 // Layouts checked in SkyrimSE.exe 1.6.1170: NiCamera's frustum and world rotation (WindowPointToRay, id 70630),
 // LoadedLandData::geom at 0x4860 (id 18801), BSSubIndexTriShape's segments: 0x14 bytes each, triangle count at +4 and
 // the "drawn" byte at +8 (ids 76788 and 76791).
@@ -8,6 +16,8 @@
 #include "GroundMath.h"
 
 #include <windows.h>
+
+#include <d3d11.h>
 
 #include <algorithm>
 #include <chrono>
@@ -30,6 +40,9 @@ namespace
 	constexpr std::size_t kMaxList = 220;
 	constexpr std::size_t kMaxDetail = 45;
 	constexpr auto        kTimeLimit = std::chrono::milliseconds(2500);
+	constexpr float       kLodLandDrop = 230.0f;  // how far the game's shader lowers distant land inside the loaded area
+
+	Ground::View g_view;  // what the screen rays found, for the picture test
 
 	std::string S(const char* a) { return a ? a : ""; }
 	V3          V(const RE::NiPoint3& p) { return { p.x, p.y, p.z }; }
@@ -200,6 +213,9 @@ namespace
 		bool                  clear = false;     // blended or cut out: you can see through (parts of) it
 		bool                  twoSided = false;
 		bool                  water = false;     // water shader
+		bool                  lodLand = false;   // distant land: lowered by the shader inside the loaded area
+		int                   casts = -1;        // the mesh's "casts a shadow" flag; -1: no shader
+		bool                  decal = false;
 		// the mesh, copied when a ray needs it
 		bool                       tried = false, ok = false;
 		std::string                why;
@@ -261,6 +277,9 @@ namespace
 			o.water = netimmerse_cast<RE::BSWaterShaderProperty*>(p) != nullptr;
 			if (o.water && o.kind != Kind::kLodWater && !o.ref) o.kind = Kind::kWater;
 			if (o.water) o.clear = true;
+			o.lodLand = p->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kLODLandscape);
+			o.casts = p->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kCastShadows) ? 1 : 0;
+			o.decal = p->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kDecal, RE::BSShaderProperty::EShaderPropertyFlag::kDynamicDecal);
 			sc.newestFrame = (std::max)(sc.newestFrame, p->lastAccumulatedFrameCount);
 		}
 		sc.geo.push_back(std::move(o));
@@ -379,6 +398,48 @@ namespace
 		o.ok = true;
 	}
 
+	constexpr std::size_t kGround = static_cast<std::size_t>(-1);  // RayHit::geo: the real ground, from its height map
+
+	bool InLoadedArea(const V3& p);
+
+	// Where a ray meets the real ground (its height map): steps along the ray, then halves the last step.
+	bool GroundHit(const V3& o, const V3& d, float a_max, float& a_t)
+	{
+		auto* tes = RE::TES::GetSingleton();
+		if (!tes || tes->interiorCell) return false;
+		auto above = [&](float t, float& a_diff) {
+			RE::NiPoint3 p{ o.x + d.x * t, o.y + d.y * t, o.z + d.z * t };
+			float        h = 0;
+			if (!tes->GetLandHeight(p, h) || !std::isfinite(h)) return false;
+			a_diff = p.z - h;
+			return true;
+		};
+		constexpr float kStep = 48.0f;
+		float           last = 0, diff = 0;
+		bool            have = above(0, diff) && diff > 0;
+		for (float t = kStep; t <= a_max; t += kStep) {
+			float now = 0;
+			if (!above(t, now)) {
+				have = false;
+				continue;
+			}
+			if (now <= 0 && have) {
+				float lo = last, hi = t;
+				for (int i = 0; i < 12; ++i) {
+					const float mid = (lo + hi) * 0.5f;
+					float       m = 0;
+					if (!above(mid, m)) return false;
+					(m > 0 ? lo : hi) = mid;
+				}
+				a_t = (lo + hi) * 0.5f;
+				return true;
+			}
+			have = now > 0;
+			last = t;
+		}
+		return false;
+	}
+
 	struct RayHit
 	{
 		std::size_t geo = 0;
@@ -386,6 +447,7 @@ namespace
 		V3          at;
 		bool        exact = true;     // false: only its size reaches this spot
 		bool        shown = true;     // drawn: not hidden, not a switched-off LOD piece, not its back side
+		bool        lowered = false;  // distant land inside the loaded area
 		std::string note;
 	};
 
@@ -424,10 +486,23 @@ namespace
 					h.note += (h.note.empty() ? "" : "; ") + std::string("this piece of it is switched off");
 				}
 			}
+			if (g.lodLand && h.shown && InLoadedArea(h.at)) {
+				h.lowered = true;
+				h.shown = false;
+				h.note += (h.note.empty() ? "" : "; ") + std::string("inside the loaded area the game's shader puts distant land 230 units lower than this");
+			}
 			if (!best.front && !g.twoSided) {
 				h.shown = false;
 				h.note += (h.note.empty() ? "" : "; ") + std::string("its back side");
 			}
+			out.push_back(std::move(h));
+		}
+		if (float t = 0; GroundHit(o, d, a_max, t)) {
+			RayHit h;
+			h.geo = kGround;
+			h.h.t = t;
+			h.h.front = true;
+			h.at = Add(o, Mul(d, t));
 			out.push_back(std::move(h));
 		}
 		std::ranges::sort(out, {}, [](const RayHit& h) { return h.h.t; });
@@ -446,6 +521,21 @@ namespace
 		if (a_tex == d.defaultReflectionCubeMap.get()) return "the game's plain reflection";
 		if (a_tex == d.defaultHeightMap.get()) return "the game's flat height map";
 		return nullptr;
+	}
+
+	// The size of a loaded picture, asked from Direct3D itself.
+	bool TextureSize(void* a_resource, D3D11_TEXTURE2D_DESC& a_desc)
+	{
+		bool ok = false;
+		Part([&] {
+			ID3D11Texture2D* tex = nullptr;
+			if (SUCCEEDED(static_cast<::IUnknown*>(a_resource)->QueryInterface(__uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&tex))) && tex) {
+				tex->GetDesc(&a_desc);
+				tex->Release();
+				ok = a_desc.Width > 0 && a_desc.Height > 0;
+			}
+		});
+		return ok;
 	}
 
 	std::string DataPath(std::string a_path)
@@ -479,7 +569,19 @@ namespace
 			bad("its " + a_label + " picture (" + name + ") is NOT LOADED");
 			return line;
 		}
-		line += std::format("  loaded, {} x {}, {} mips, format {}", rt.width, rt.height, rt.mips, rt.format);
+		std::uint32_t width = 0, height = 0;
+		{
+			D3D11_TEXTURE2D_DESC desc{};
+			bool                 cube = false;
+			if (TextureSize(rt.texture, desc)) {
+				width = desc.Width;
+				height = desc.Height;
+				cube = (desc.MiscFlags & D3D11_RESOURCE_MISC_TEXTURECUBE) != 0;
+				line += std::format("  loaded, {} x {}, {} mips, format {}{}", width, height, desc.MipLevels, static_cast<int>(desc.Format), cube ? ", cube map" : "");
+			} else {
+				line += "  loaded (its size could not be read)";
+			}
+		}
 		if (!name.empty()) {
 			const auto  path = DataPath(name);
 			const auto& f = FileOf(path);
@@ -487,7 +589,7 @@ namespace
 				line += "\n            " + FileText(path);
 				if (f.dds) {
 					line += std::format(", {} x {}, {} mips", f.d.width, f.d.height, f.d.mips);
-					if (f.d.width != rt.width || f.d.height != rt.height) {
+					if (width && (f.d.width != width || f.d.height != height)) {
 						line += "   <-- NOT THE SAME SIZE as what is in video memory";
 						bad("its " + a_label + " picture in video memory does not have the size of its file (" + name + ")");
 					}
@@ -547,6 +649,8 @@ namespace
 				 { F::kWireframe, "wireframe" }, { F::kNoLODLandBlend, "no LOD blend" }, { F::kHideOnLocalMap, "hidden on local map" } }) {
 			if (prop->flags.any(f)) fl += (fl.empty() ? "" : ", ") + std::string(n);
 		}
+		fl += (fl.empty() ? "" : ", ") + std::string(prop->flags.any(F::kCastShadows) ? "casts a shadow" : "CASTS NO SHADOW") + (prop->flags.any(F::kReceiveShadows) ? "" : ", receives no shadows") +
+		      (prop->flags.any(F::kSpecular) ? ", shiny" : "");
 		if (!prop->flags.any(F::kZBufferWrite)) fl += (fl.empty() ? "" : ", ") + std::string("does not write depth");
 		if (!prop->flags.any(F::kZBufferTest)) fl += (fl.empty() ? "" : ", ") + std::string("ignores depth");
 		out.push_back(std::format("shader: {}  alpha {:.2f}  flags {:016X}{}  last drawn in frame {}", RttiName(prop), prop->alpha, flags, fl.empty() ? "" : " (" + fl + ")", prop->lastAccumulatedFrameCount));
@@ -703,6 +807,7 @@ namespace
 		Lines                                                 top, body, flags;
 		std::unordered_set<std::string>                       flagged;
 		std::map<std::size_t, int>                            seen;     // mesh -> screen points where it is what you see
+		int                                                   ground = 0;  // screen points where the real ground is what you see
 		std::vector<std::size_t>                              detail;   // meshes to describe in full
 		std::chrono::steady_clock::time_point                 start;
 
@@ -716,6 +821,22 @@ namespace
 			if (std::ranges::find(detail, i) == detail.end()) detail.push_back(i);
 		}
 	};
+
+	// the ground meshes that really hang in the world for one quarter of a cell
+	template <class F>
+	void LandPieces(RE::NiAVObject* a_obj, F&& a_fn, int a_depth = 0)
+	{
+		if (!a_obj || a_depth > 8) return;
+		if (auto* g = a_obj->AsGeometry()) {
+			a_fn(g);
+			return;
+		}
+		if (auto* n = a_obj->AsNode()) {
+			for (auto& ch : n->GetChildren()) {
+				if (ch) LandPieces(ch.get(), a_fn, a_depth + 1);
+			}
+		}
+	}
 
 	void Gather(Ctx& c)
 	{
@@ -737,9 +858,7 @@ namespace
 					auto* cell = grid->GetCell(x, y);
 					auto* land = cell ? cell->GetRuntimeData().cellLand : nullptr;
 					if (!land || !land->loadedData) continue;
-					for (int q = 0; q < 4; ++q) {
-						if (auto* g = land->loadedData->geom[q].get()) sc.land[static_cast<RE::BSGeometry*>(g)] = { cell, q };
-					}
+					for (int q = 0; q < 4; ++q) LandPieces(land->loadedData->mesh[q], [&](RE::BSGeometry* g) { sc.land[g] = { cell, q }; });
 				}
 			}
 		}
@@ -810,7 +929,10 @@ namespace
 					continue;
 				}
 				for (int q = 0; q < 4; ++q) {
-					auto* g = land->loadedData->geom[q].get();
+					RE::BSGeometry* g = nullptr;
+					LandPieces(land->loadedData->mesh[q], [&](RE::BSGeometry* p) {
+						if (!g) g = p;
+					});
 					if (!g) {
 						out.push_back(std::format("        quarter {}: NO MESH", q + 1));
 						if (cell->IsAttached() && !(hide & (1 << q))) c.Flag(std::format("quarter {} of the ground of cell {} has no mesh", q + 1, CellName(cell)));
@@ -846,6 +968,7 @@ namespace
 
 	std::string HitLine(const Scene& sc, const RayHit& h)
 	{
+		if (h.geo == kGround) return std::format("{:+6.0f} from your feet  THE REAL GROUND (from its height map)", h.at.z - sc.P.z);
 		const auto& g = sc.geo[h.geo];
 		return std::format("{:+6.0f} from your feet  {}{}{}", h.at.z - sc.P.z, Name(g), g.clear ? "  [see-through parts]" : "", h.note.empty() ? "" : "  [NOT DRAWN: " + h.note + "]");
 	}
@@ -873,7 +996,7 @@ namespace
 			for (const auto& h : hits) {
 				if (n++ >= 12) break;
 				out.push_back("      " + HitLine(sc, h));
-				if (s.x == 0 && s.y == 0 && n <= 5) c.Detail(h.geo);
+				if (s.x == 0 && s.y == 0 && n <= 5 && h.geo != kGround) c.Detail(h.geo);
 			}
 			if (hits.empty()) out.push_back("      nothing found");
 		}
@@ -926,40 +1049,59 @@ namespace
 				out.push_back(std::format("    screen {:.0f}% across, {:.0f}% down:", sx * 100, sy * 100));
 				int         lines = 0;
 				bool        solid = false;
-				const V3*   solidAt = nullptr;
+				float       groundAt = -1;
 				for (const auto& h : hits) {
-					const auto& g = sc.geo[h.geo];
-					if (lines++ < 6) out.push_back(std::format("      {:5.0f} away, {}", h.h.t, HitLine(sc, h)));
+					if (lines++ < 8) out.push_back(std::format("      {:5.0f} away, {}", h.h.t, HitLine(sc, h)));
 					if (!h.shown || solid) continue;
+					if (h.geo == kGround) {
+						++c.ground;
+						groundAt = h.h.t;
+						continue;
+					}
+					// a mesh closer to the ground than this could be either: the height map is coarser than the meshes on it
+					if (groundAt >= 0 && h.h.t - groundAt > 40.0f) {
+						solid = true;
+						g_view.spots.push_back({ sx, sy, "the real ground", -2 });
+						continue;
+					}
+					const auto& g = sc.geo[h.geo];
 					++c.seen[h.geo];
-					if ((g.kind == Kind::kLod || g.kind == Kind::kLodWater) && InLoadedArea(h.at)) {
-						c.Flag(std::format("{} is drawn in front of the real ground inside the loaded area (screen {:.0f}% across, {:.0f}% down)", Name(g), sx * 100, sy * 100));
+					if ((g.kind == Kind::kLod || g.kind == Kind::kLodWater) && !g.clear && InLoadedArea(h.at)) {
+						c.Flag(std::format("{} is what you see inside the loaded area, where only real objects should be (screen {:.0f}% across, {:.0f}% down)", Name(g), sx * 100, sy * 100));
 					}
 					if (g.water) {
 						for (const auto& u : hits) {
-							const auto& ug = sc.geo[u.geo];
-							if (u.shown && u.h.t > h.h.t && (ug.kind == Kind::kLand || !ug.clear) && u.h.t - h.h.t < 40.0f && std::fabs(h.at.z - sc.P.z) < 80.0f) {
-								c.Flag(std::format("{} lies just ABOVE {} ({:.0f} units along your view)", Name(g), Name(ug), u.h.t - h.h.t));
+							const bool land = u.geo == kGround;
+							if (u.shown && u.h.t > h.h.t && (land || !sc.geo[u.geo].clear) && u.h.t - h.h.t < 40.0f && std::fabs(h.at.z - sc.P.z) < 80.0f) {
+								c.Flag(std::format("{} lies just ABOVE {} ({:.0f} units along your view)", Name(g), land ? "the real ground" : Name(sc.geo[u.geo]), u.h.t - h.h.t));
 								break;
 							}
 						}
 					}
 					if (!g.clear) {
 						solid = true;
-						solidAt = &h.at;
+						g_view.spots.push_back({ sx, sy, (groundAt >= 0 ? "the real ground or " : "") + Name(g), g.casts });
+						if (g.kind == Kind::kObject && g.casts == 0 && !g.decal && !g.skinned && sy >= 0.5f && g_view.noShadow.size() < 12 &&
+							std::ranges::none_of(g_view.noShadow, [&](const auto& e) { return e.first.get() == g.g; })) {
+							g_view.noShadow.emplace_back(RE::NiPointer<RE::BSGeometry>(g.g), Name(g));
+						}
 					}
+				}
+				if (!solid && groundAt >= 0) {
+					solid = true;
+					g_view.spots.push_back({ sx, sy, "the real ground", -2 });
 				}
 				if (hits.empty()) out.push_back("      nothing within 6000 units");
 				if (!solid && sy >= 0.6f && !sc.player->GetParentCell()->IsInteriorCell()) ++empty;
-				(void)solidAt;
 			}
 		}
 		if (empty > 0) c.Flag(std::format("at {} spots in the lower part of the screen no solid mesh was found at all (a hole, or something this report cannot measure)", empty));
 		out.push_back("\n  MESHES YOU SEE, MOST OF THE SCREEN FIRST (in how many of the 42 spots; see-through ones count too)");
 		std::vector<std::pair<std::size_t, int>> v(c.seen.begin(), c.seen.end());
 		std::ranges::stable_sort(v, [](const auto& a, const auto& b) { return a.second > b.second; });
+		if (c.ground) out.push_back(std::format("    {:>3}  the real ground", c.ground));
 		for (const auto& [i, n] : v) {
-			out.push_back(std::format("    {:>3}  {}", n, Name(sc.geo[i])));
+			out.push_back(std::format("    {:>3}  {}{}", n, Name(sc.geo[i]), sc.geo[i].casts == 0 && !sc.geo[i].clear ? "   (casts no shadow)" : ""));
 			c.Detail(i);
 		}
 	}
@@ -1049,9 +1191,12 @@ namespace
 
 namespace Ground
 {
+	View TakeView() { return std::exchange(g_view, View{}); }
+
 	std::vector<std::string> Check(RE::PlayerCharacter* a_player)
 	{
 		Lines out;
+		g_view = View{};
 		if (!a_player || !a_player->GetParentCell()) {
 			out.push_back("  the player is not in a loaded cell");
 			return out;

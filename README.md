@@ -2,6 +2,14 @@
 
 A troubleshooting snapshot for bug reports, by tonycubed2: hold L for 8 seconds in game and it writes a report of the game's state and copies the newest saves and all logs. This folder is the Skyrim SE/AE version (SKSE).
 
+## Pictures and the picture test (new in 19)
+
+Every snapshot folder gets a picture of the screen (`00 normal.png`), as the monitor shows it: ENB, ReShade and overlays included. Needs borderless or windowed mode and a screen that is not in HDR.
+
+**Picture test** (off by default; F1 > Snapshot > Settings, or `bPictureTest=1`): for when something LOOKS wrong. The game stands still for about half a minute while ENB's effects are switched off one by one through ENB's own interface, with a picture of each; then the "casts a shadow" flag is switched on for the solid meshes in front of you that have it off, for one picture. Everything is put back; ENB's files are not touched. Section **PICTURES** of the report says how much each switch changed the ground, per mesh, against how much the view changes on its own.
+
+19 also corrects three things in the ground section of 18: ground pieces called NOT IN THE WORLD that were there, distant land called visible where the game lowers it, and texture sizes shown as 0 x 0.
+
 ## The ground and objects near you (new in 18)
 
 Section **GROUND AND OBJECTS NEAR YOU**, read from the running game's 3D scene: the landscape of the cells around you (loaded, shown, which plugins, which ground textures, water height), what is straight under your feet, what 42 spots of the screen really hit, and for each of those meshes the plugin that placed it, the model file, the shader and every texture (loaded or not, its size against its file). WHAT LOOKS WRONG sums up missing pictures, hidden or missing ground, distant land drawn inside the loaded area, water above the ground and flat sheets nobody placed. For graphics problems, face the bad spot when you take the snapshot.
