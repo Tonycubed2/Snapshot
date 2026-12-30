@@ -2,6 +2,10 @@
 
 A troubleshooting snapshot for bug reports, by tonycubed2: hold L for 8 seconds in game and it writes a report of the game's state and copies the newest saves and all logs. This folder is the Skyrim SE/AE version (SKSE).
 
+## The ground and objects near you (new in 18)
+
+Section **GROUND AND OBJECTS NEAR YOU**, read from the running game's 3D scene: the landscape of the cells around you (loaded, shown, which plugins, which ground textures, water height), what is straight under your feet, what 42 spots of the screen really hit, and for each of those meshes the plugin that placed it, the model file, the shader and every texture (loaded or not, its size against its file). WHAT LOOKS WRONG sums up missing pictures, hidden or missing ground, distant land drawn inside the loaded area, water above the ground and flat sheets nobody placed. For graphics problems, face the bad spot when you take the snapshot.
+
 ## Undone mod changes and Last session (new in 8)
 
 Ideas inspired by BlackBox; all code is written from scratch.

@@ -33,6 +33,10 @@
 //        with its texture and bounds, collision; pieces reaching the player's spot, objects drawn twice, the crosshair target.
 // 10:   Fix: crash at the main menu (reported on Nexus): GhostWatch called IsGhost on an actor whose base object
 //        was not set yet (SimpleStart's Realm of Lorkhan actor); actors without a base object are now skipped.
+// 18:   New section GROUND AND OBJECTS NEAR YOU (Ground.cpp), read from the running game's 3D scene: the landscape of each
+//        cell around you (loaded, shown, which plugins), 42 spots of the screen and the line under your feet measured against
+//        the real meshes, who put each mesh there, and every picture: loaded or not, size against its file. Built for the
+//        dark water-like ground in Whiterun (2026-12-29).
 // 17:   Every actor block (player, followers, nearby NPCs) gets a "ragdoll" line: her skeleton's Havok bodies, how many
 //        are in the physics world, motion types, layers, the farthest body and the drawn COM distance, flagged when a
 //        standing actor's ragdoll bodies move by themselves. GhostWatch.log also logs BODY OFF / BODY BACK for loaded
@@ -54,6 +58,7 @@
 #include "Journal.h"
 #include "Undone.h"
 #include "Scene.h"
+#include "Ground.h"
 #include "SessionLog.h"
 #include "SleepTiming.h"
 #include "GhostWatch.h"
@@ -72,7 +77,7 @@
 #include <set>
 
 SKSEPluginInfo(
-	.Version = REL::Version{ 17, 0, 0, 0 },
+	.Version = REL::Version{ 18, 0, 0, 0 },
 	.Name = "Snapshot"sv,
 	.Author = "tonycubed2"sv,
 	.StructCompatibility = SKSE::StructCompatibility::Independent,
@@ -839,7 +844,7 @@ namespace
 
 		SYSTEMTIME t{};
 		GetLocalTime(&t);
-		o.L("Snapshot 17 troubleshooting report");
+		o.L("Snapshot 18 troubleshooting report");
 		o.L(std::format("Taken {:04}-{:02}-{:02} {:02}:{:02}:{:02}   game runtime {}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, REL::Module::get().version().string()));
 		if (const auto cal = RE::Calendar::GetSingleton()) {
 			char buf[256]{};
@@ -987,6 +992,16 @@ namespace
 		try {
 			for (const auto& l : Undone::Check(player->GetParentCell())) {
 				o.L(l.text);
+			}
+		} catch (const std::exception& e) {
+			o.L(std::string("  the check failed: ") + e.what());
+		}
+
+		// ---- (18) what the ground is and who put it there
+		o.H("GROUND AND OBJECTS NEAR YOU (what you see, what is under your feet, who put it there)");
+		try {
+			for (const auto& l : Ground::Check(player)) {
+				o.L(l);
 			}
 		} catch (const std::exception& e) {
 			o.L(std::string("  the check failed: ") + e.what());
@@ -1614,7 +1629,7 @@ BOOL APIENTRY DllMain(HMODULE, DWORD a_reason, LPVOID a_reserved)
 SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
 	SKSE::Init(a_skse);
-	logger::info("Snapshot 17 loading; game runtime {}", REL::Module::get().version().string());
+	logger::info("Snapshot 18 loading; game runtime {}", REL::Module::get().version().string());
 	LoadSettings();
 	SessionLog::Start();
 	Live::SetCallbacks([](bool a_open) { RequestSnapshot(a_open); }, []() { OpenNewestSnapshot(); });

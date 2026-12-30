@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(Snapshot VERSION 16.0.0 LANGUAGES CXX RC)
+project(Snapshot VERSION 18.0.0 LANGUAGES CXX RC)
 
 if("${PROJECT_SOURCE_DIR}" STREQUAL "${PROJECT_BINARY_DIR}")
 	message(FATAL_ERROR "in-source builds are not allowed")
@@ -35,6 +35,9 @@ add_library(${PROJECT_NAME} SHARED
 	src/Live.h
 	src/Undone.cpp
 	src/Scene.cpp
+	src/Ground.cpp
+	src/Ground.h
+	src/GroundMath.h
 	src/Undone.h
 	src/SessionLog.cpp
 	src/SessionLog.h
