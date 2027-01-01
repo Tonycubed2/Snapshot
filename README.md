@@ -34,6 +34,10 @@ says "Data Collected" and shows the folder it wrote.
 Requires: SKSE, Address Library for SKSE Plugins. Skyrim SE 1.5.97 and AE.
 Optional: SKSE Menu Framework (needed for the F1 > Snapshot pages: Take Snapshot, Settings, Progress Journal).
 
+## Sound (new in 20)
+
+The report's **SOUND** section shows where the sound goes (every Windows playback device, the game's own line in the volume mixer with its level, volume and mute), Skyrim's audio engine (voices, final mix, listener, echo), every sound category's volume and every sound playing now. Broken numbers ("not a number") are marked: one of them in the mix silences the game until it is restarted. `SKSE\Snapshot\SoundWatch.log` records route and volume changes and the moment the output breaks or goes silent. The section names other programs that have a line in the Windows volume mixer.
+
 ## F1 menu and HTML report (new in 4)
 
 **F1 > Snapshot > Take Snapshot**: take a snapshot with one click, or take one and open it in your web browser.

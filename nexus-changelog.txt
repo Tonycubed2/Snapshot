@@ -1,3 +1,10 @@
+Version 20 (also includes versions 18 and 19, which were not uploaded before)
+NEW (20): SOUND section: every Windows playback device, which one the game plays on, its level, volume and mute; the state of Skyrim's own audio engine; the volume of every sound category; and every sound playing now with its speaker volumes. Broken numbers are marked. Made for "all my sound is suddenly gone".
+NEW (20): SoundWatch.log records when the sound moves to another device, when a sound category or the master volume changes, and the moment the game's output breaks or goes silent.
+NOTE (20): the SOUND section also lists the names of the other programs that have a line in the Windows volume mixer. Remove those lines if you do not want to share them.
+NEW (19): A picture of the screen is saved in every snapshot folder (Snapshot.ini, [Pictures] bPicture). Optional picture test (bPictureTest, off by default): the game stands still for about half a minute while ENB's effects are switched off one by one, with a picture of each, and the report says which one changed the ground most.
+NEW (18): GROUND AND OBJECTS NEAR YOU section: the landscape around you, what you see and what is under your feet, which mod put it there, and whether each texture is really loaded.
+
 Version 17
 NEW (17): Every actor in the report (you, your followers and nearby NPCs) has a "ragdoll" line: how many of the body's physics parts are in the physics world, how they move, how far the farthest one is from its place, and how far the drawn body is from where the actor really stands. It is flagged when the ragdoll of a standing actor moves by itself.
 NEW (17): GhostWatch.log records BODY OFF when an actor's drawn body leaves its real place while standing, and BODY BACK with the time it took. Made for followers drawn high in the air, dragged along the ground or stretched.

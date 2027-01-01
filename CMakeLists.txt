@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(Snapshot VERSION 16.0.0 LANGUAGES CXX RC)
+project(Snapshot VERSION 20.0.0 LANGUAGES CXX RC)
 
 if("${PROJECT_SOURCE_DIR}" STREQUAL "${PROJECT_BINARY_DIR}")
 	message(FATAL_ERROR "in-source builds are not allowed")
@@ -34,7 +34,15 @@ add_library(${PROJECT_NAME} SHARED
 	src/Live.cpp
 	src/Live.h
 	src/Undone.cpp
+	src/Sound.cpp
+	src/Sound.h
 	src/Scene.cpp
+	src/Ground.cpp
+	src/Ground.h
+	src/GroundMath.h
+	src/PictureMath.h
+	src/Pictures.cpp
+	src/Pictures.h
 	src/Undone.h
 	src/SessionLog.cpp
 	src/SessionLog.h
@@ -75,7 +83,7 @@ target_link_options(${PROJECT_NAME}
 
 target_precompile_headers(${PROJECT_NAME} PRIVATE src/PCH.h)
 
-target_link_libraries(${PROJECT_NAME} PRIVATE CommonLibSSE::CommonLibSSE shell32 ole32 ws2_32)
+target_link_libraries(${PROJECT_NAME} PRIVATE CommonLibSSE::CommonLibSSE shell32 ole32 ws2_32 d3d11 dxgi windowscodecs)
 
 # No automatic copy: the finished DLL and PDB stay in build\Release\
 
