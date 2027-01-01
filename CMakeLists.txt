@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(Snapshot VERSION 20.0.0 LANGUAGES CXX RC)
+project(Snapshot VERSION 21.0.0 LANGUAGES CXX RC)
 
 if("${PROJECT_SOURCE_DIR}" STREQUAL "${PROJECT_BINARY_DIR}")
 	message(FATAL_ERROR "in-source builds are not allowed")
@@ -37,6 +37,8 @@ add_library(${PROJECT_NAME} SHARED
 	src/Sound.cpp
 	src/Sound.h
 	src/Scene.cpp
+	src/SceneLive.cpp
+	src/SceneLive.h
 	src/Ground.cpp
 	src/Ground.h
 	src/GroundMath.h

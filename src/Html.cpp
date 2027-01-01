@@ -201,6 +201,7 @@ namespace Html
 				{ "NPCs IN THE SAME", "Nearby NPCs", "Characters" },
 				{ "NPCs WITHIN", "Nearby NPCs", "Characters" },
 				{ "EVERY NPC", "All NPCs in memory", "Characters" },
+				{ "SCENES NEAR YOU", "Scenes near you", "Quests" },
 				{ "RUNNING QUESTS", "Running quests", "Quests" },
 				{ "COMPLETED QUESTS", "Completed quests", "Quests" },
 				{ "GLOBAL VARIABLES", "Global variables", "Game data" },

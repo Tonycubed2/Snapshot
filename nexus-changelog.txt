@@ -1,3 +1,6 @@
+Version 21
+NEW (21): SCENES NEAR YOU section: every quest scene with somebody near you. For a scene that hangs it says which phase it is in, what that phase waits for (each condition, whether it is true now and its value now), what holds the scene up (combat, a conversation), and what is wrong with each actor: dead, disabled, not loaded, in combat, AI switched off, busy in another scene, or nobody in the role.
+
 Version 20 (also includes versions 18 and 19, which were not uploaded before)
 NEW (20): SOUND section: every Windows playback device, which one the game plays on, its level, volume and mute; the state of Skyrim's own audio engine; the volume of every sound category; and every sound playing now with its speaker volumes. Broken numbers are marked. Made for "all my sound is suddenly gone".
 NEW (20): SoundWatch.log records when the sound moves to another device, when a sound category or the master volume changes, and the moment the game's output breaks or goes silent.

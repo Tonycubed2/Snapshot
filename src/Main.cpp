@@ -55,6 +55,9 @@
 //        DLL hooks on the engine functions that run sleep. Built because sleep went by almost instantly.
 // 9:    CombatWatch.log and GhostWatch.log are kept under 8 MB (LogCap.h): past it the oldest lines are dropped and the
 //        newest 4 MB kept, with a note at the top (they grew without end: 26 MB and 11 MB seen).
+// 21:   New section SCENES NEAR YOU (SceneLive.cpp, shared with ReSaverHelper): every scene with somebody near the player: the
+//        phase it is in, what that phase waits for (each condition, true or not, its value now), what holds the scene up,
+//        each actor and what is wrong with them, what happens in each phase. Built for scenes that hang (2027-01-01).
 // 20:   New section SOUND (Sound.cpp): every Windows playback device and which one the game plays on, its level, volume and
 //        mute, Skyrim's audio engine (voices, final mix, listener, echo), every sound category's volume, every sound playing
 //        now with its speaker volumes; broken numbers are marked. SoundWatch.log records route and volume changes and the
@@ -63,6 +66,9 @@
 #include "Sound.h"
 #include "Undone.h"
 #include "Scene.h"
+#include "SceneLive.h"
+
+#include <sstream>
 #include "Ground.h"
 #include "Pictures.h"
 #include "SessionLog.h"
@@ -851,7 +857,7 @@ namespace
 
 		SYSTEMTIME t{};
 		GetLocalTime(&t);
-		o.L("Snapshot 20 troubleshooting report");
+		o.L("Snapshot 21 troubleshooting report");
 		o.L(std::format("Taken {:04}-{:02}-{:02} {:02}:{:02}:{:02}   game runtime {}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, REL::Module::get().version().string()));
 		if (const auto cal = RE::Calendar::GetSingleton()) {
 			char buf[256]{};
@@ -936,6 +942,45 @@ namespace
 			}
 		}
 		o.L(std::format("{} NPCs listed", nearby));
+
+		// ---- (21) scenes
+		o.H("SCENES NEAR YOU (playing ones first: the phase, what it waits for, the actors)");
+		try {
+			std::vector<std::string> playing, idle;
+			for (auto q : dh->GetFormArray<RE::TESQuest>()) {
+				if (!q || !(q->IsEnabled() || q->IsStarting() || q->IsStopping()) || q->scenes.empty()) {
+					continue;
+				}
+				const auto fills = SceneLive::FillsOf(q);
+				for (const auto sc : q->scenes) {
+					if (!sc) {
+						continue;
+					}
+					bool here = player->GetCurrentScene() == sc;
+					for (const auto id : sc->actors) {
+						const auto r = SceneLive::FillOf(fills, id);
+						here = here || (r && !r->IsPlayerRef() && SceneLive::Distance(r.get()) <= (inside ? SceneLive::kFar : 5000.0f));
+					}
+					if (here && (sc->isPlaying || idle.size() < 60)) {
+						(sc->isPlaying ? playing : idle).push_back("  of quest " + Label(q) + std::format(", stage {}\n", q->GetCurrentStageID()) + SceneLive::Text(sc, fills, "  ", sc->isPlaying));
+					}
+				}
+			}
+			auto put = [&](const std::vector<std::string>& a_list) {
+				for (const auto& s : a_list) {
+					std::istringstream in(s);
+					for (std::string l; std::getline(in, l);) {
+						o.L(l);
+					}
+					o.L("");
+				}
+			};
+			put(playing);
+			put(idle);
+			o.L(std::format("  {} playing, {} not playing with somebody here", playing.size(), idle.size()));
+		} catch (const std::exception& e) {
+			o.L(std::string("  the check failed: ") + e.what());
+		}
 
 		// ---- quests
 		o.H("RUNNING QUESTS (full detail)");
@@ -1685,7 +1730,7 @@ BOOL APIENTRY DllMain(HMODULE, DWORD a_reason, LPVOID a_reserved)
 SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
 	SKSE::Init(a_skse);
-	logger::info("Snapshot 20 loading; game runtime {}", REL::Module::get().version().string());
+	logger::info("Snapshot 21 loading; game runtime {}", REL::Module::get().version().string());
 	LoadSettings();
 	SessionLog::Start();
 	Live::SetCallbacks([](bool a_open) { RequestSnapshot(a_open); }, []() { OpenNewestSnapshot(); });
